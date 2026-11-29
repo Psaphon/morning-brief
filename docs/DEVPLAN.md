@@ -1741,10 +1741,10 @@ Every extracted claim records who said it and who it's about, and every named pe
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/extract/schema.py` | Modify | `people`, `speaker` and `subject` fields |
-| `morning_brief/extract/prompts/` | Modify | ask for role and speaker |
-| `morning_brief/validate/attribution.py` | Create | speaker/subject and role checks |
-| `morning_brief/writer/prompts/` | Modify | role-on-first-mention and quote rules |
+| `src/processors/extractor.py` | Modify | `people`, `speaker` and `subject` fields |
+| `src/processors/extractor.py` (prompt) | Modify | ask for role and speaker |
+| `src/validators/attribution.py` | Create | speaker/subject and role checks |
+| `src/summarizers/claude_writer.py`, `src/summarizers/local.py` (prompts) | Modify | role-on-first-mention and quote rules |
 | `tests/test_attribution.py` | Create | criteria above |
 | `tests/fixtures/v2/attribution*.json` | Create | synthetic fixtures |
 
@@ -1778,9 +1778,9 @@ Drop the new filler forms before render: meta-sentences, truncated sentences, cr
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/validate/rules.py` | Modify | four new rule types |
+| `src/validators/grounding.py` (or a new `src/validators/rules.py`) | Modify | four new rule types |
 | `config/filler-patterns.toml` | Create | editable meta-sentence patterns |
-| `morning_brief/extract/prompts/` | Modify | exclude page-chrome facts |
+| `src/processors/extractor.py` (prompt) | Modify | exclude page-chrome facts |
 | `tests/test_validator_v2.py` | Create | criteria above |
 | `tests/fixtures/v2/filler.json` | Create | flagged sentences and controls |
 
@@ -1814,9 +1814,9 @@ An article's section comes from what it's about, not the feed it arrived on.
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `config/sections.toml` | Create | closed section list, order, collapsed-by-default flags |
-| `morning_brief/extract/schema.py` | Modify | `section` field |
-| `morning_brief/lanes.py` | Modify | content section overrides the feed default for the reader lane |
+| `config/sections.toml` | Create | closed section list, order, collapsed-by-default flags; also absorbs `section-polish`'s display names if that has merged (one section file, not two) |
+| `src/processors/extractor.py` | Modify | `section` field |
+| `src/processors/lanes.py` | Modify | content section overrides the feed default for the reader lane |
 | `tests/test_topic_routing.py` | Create | criteria above |
 
 ## Feature: freshness-gate
@@ -1842,8 +1842,8 @@ Months-old announcements stop appearing as news.
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/extract/schema.py` | Modify | `event_date` |
-| `morning_brief/gate.py` | Create | freshness filter and story hook |
+| `src/processors/extractor.py` | Modify | `event_date` |
+| `src/processors/freshness.py` | Create | freshness filter and story hook |
 | `tests/test_freshness.py` | Create | criteria above, frozen clock |
 
 ## Feature: neutral-voice
@@ -1870,8 +1870,8 @@ The politics and world sections report what happened in neutral terms. Evaluativ
 | File | Action | Purpose |
 |------|--------|---------|
 | `config/loaded-terms.toml` | Create | editable term list and the sections it applies to |
-| `morning_brief/extract/prompts/` | Modify | tone flag and neutral claim |
-| `morning_brief/validate/tone.py` | Create | loaded-term check |
+| `src/processors/extractor.py` (prompt) | Modify | tone flag and neutral claim |
+| `src/validators/tone.py` | Create | loaded-term check |
 | `tests/test_neutral_voice.py` | Create | criteria above |
 
 ## Feature: story-threads
@@ -1903,11 +1903,11 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/stories/store.py` | Create | tables and lifecycle |
-| `morning_brief/stories/match.py` | Create | keyword shortlist and local confirm |
-| `morning_brief/stories/writer.py` | Create | capped per-story Claude call |
-| `morning_brief/cli.py` | Modify | `stories` subcommands |
-| `morning_brief/templates/` | Modify | story block |
+| `src/stories/store.py` | Create | tables and lifecycle |
+| `src/stories/match.py` | Create | keyword shortlist and local confirm |
+| `src/stories/writer.py` | Create | capped per-story Claude call |
+| `src/cli.py` | Modify | `stories` subcommands |
+| `templates/dashboard.html` + `src/publishers/html.py` | Modify | story block |
 | `tests/test_stories.py` | Create | two-day run, caps, lifecycle, CLI |
 
 ### Key Decisions
@@ -1941,9 +1941,9 @@ Blogs, essays, newsletters and Show-HN-style posts get a light-touch Reading sec
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/reading.py` | Create | pool, weighted sampling, per-source cap |
-| `morning_brief/templates/` | Modify | Reading list |
-| `config/feeds` (existing feed config) | Modify | mark blog/HN/newsletter feeds `reading` |
+| `src/processors/reading.py` | Create | pool, weighted sampling, per-source cap |
+| `templates/dashboard.html` + `src/publishers/html.py` | Modify | Reading list |
+| `config/feed_lanes.toml` | Modify | mark blog/HN/newsletter feeds `reading` |
 | `tests/test_reading.py` | Create | criteria above |
 
 ## Feature: economy-glance
@@ -1974,11 +1974,12 @@ Replace the DeFi TVL block with a short "Economy at a glance": a few indicators 
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/economy/fred.py` | Create | fetch and cache series |
-| `morning_brief/economy/glance.py` | Create | changes, directions, sparklines, read |
+| `src/economy/fred.py` | Create | fetch and cache series |
+| `src/economy/glance.py` | Create | changes, directions, sparklines, read |
 | `config/economy.toml` | Create | series list and redistribution flags |
-| `morning_brief/markets.py` (TVL) | Delete | retired |
-| `morning_brief/templates/` | Modify | glance strip |
+| `src/fetchers/crypto.py` | Modify | remove `fetch_defi_llama_tvl` only; CoinGecko prices and gas stay |
+| `src/publishers/html.py` | Modify | drop the TVL block, add the glance strip |
+| `templates/dashboard.html` + `src/publishers/html.py` | Modify | glance strip |
 | `tests/test_economy.py` | Create | criteria above |
 
 ### Key Decisions
@@ -2013,10 +2014,10 @@ Replace art-news listings with one public-domain artwork chosen to resonate with
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/art/theme.py` | Create | theme and note Claude calls |
-| `morning_brief/art/museums.py` | Create | AIC and Met search, public-domain filter |
-| `morning_brief/art/image.py` | Create | download, resize, cap |
-| `morning_brief/templates/` | Modify | art block |
+| `src/art/theme.py` | Create | theme and note Claude calls |
+| `src/fetchers/art.py` | Modify | extend the existing date-seeded Met fetcher: theme search terms, AIC search, public-domain filter |
+| `src/art/image.py` | Create | download, resize, cap |
+| `templates/dashboard.html` + `src/publishers/html.py` | Modify | art block |
 | `tests/test_art.py` | Create | stub APIs and stub Claude |
 
 ### Notes
@@ -2026,7 +2027,7 @@ Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-p
 ## Feature: visual-v2
 
 **Branch:** `feature/visual-v2`
-**Depends on:** section-polish (or supersedes it; PM's call), story-threads, reading-section, economy-glance, art-of-the-day
+**Depends on:** section-polish, story-threads, reading-section, economy-glance, art-of-the-day
 **Status:** Ready (supervised)
 **Requires:** both
 
@@ -2054,13 +2055,20 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `morning_brief/templates/base.html.j2` | Modify | masthead, section bar, layout |
-| `morning_brief/templates/` (section, story, reading, economy, art partials) | Modify/Create | blocks above |
-| `morning_brief/static/style.css` | Modify | V2 styles and theme variables |
-| `morning_brief/static/fonts/` | Create | self-hosted font files and licence |
+| `templates/dashboard.html` | Modify | masthead, section bar, layout |
+| `templates/` (section, story, reading, economy, art partials) + `src/publishers/html.py` | Modify/Create | blocks above |
+| `templates/static/style.css` | Modify | V2 styles and theme variables |
+| `templates/static/fonts/` | Create | self-hosted font files and licence |
 | `tests/test_page_v2.py` | Create | external-URL, contrast and weight checks |
 
 ### Key Decisions
 
 - **No third-party requests:** fonts and images are self-hosted because the page is meant to be shared, and visitors shouldn't be tracked.
 - **`<details>` for collapsing:** it works without JS and is accessible by default.
+
+## Notes: brief-v2 PM review (2026-11-29)
+
+- **Paths mapped** from the plan's proposed `morning_brief/...` layout to the repo's `src/...` modules; new modules sit beside their peers.
+- **`section-polish` stays.** It covers titles, interest ordering, the token budget and also-covered links, not page design, so `visual-v2` depends on it rather than replacing it. Whichever of `section-polish` and `topic-routing` lands second folds its section config into the other's file.
+- **TVL removal is one function**, not a file: `src/fetchers/crypto.py` also fetches CoinGecko prices and gas.
+- **Art already exists:** `src/fetchers/art.py` picks a date-seeded Met artwork today. `art-of-the-day` extends it instead of adding a second museum client.
