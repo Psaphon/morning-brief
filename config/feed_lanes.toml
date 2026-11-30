@@ -1,6 +1,7 @@
 # Feed lanes: where each feed's articles are used. Keyed by the feed name in
 # docs/FEEDS.md. Valid lanes: reader (briefing + page), signals (per-ticker signals),
-# rnd (stored only; never shown). Every active feed is listed so this file is auditable;
+# rnd (stored only; never shown), reading (the Reading list only; kept out of the news
+# sections). Every active feed is listed so this file is auditable;
 # tests/test_feed_lanes.py fails if a feed is missing. Per-host overrides: see
 # interests.example.toml (MORNING_BRIEF_FEEDS_OVERLAY).
 #
@@ -19,13 +20,15 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."NPR Politics"]
-lanes = ["reader", "signals"]
+# Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
+lanes = ["signals"]
 
 [feeds."PBS NewsHour"]
 lanes = ["reader", "signals"]
 
 [feeds."PolitiFact"]
-lanes = ["reader", "signals"]
+# URL fixed after the source audit; reader-only so signals input is unchanged.
+lanes = ["reader"]
 
 [feeds."BBC World"]
 lanes = ["reader", "signals"]
@@ -43,7 +46,8 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."CoinDesk"]
-lanes = ["reader", "signals"]
+# Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
+lanes = ["signals"]
 
 [feeds."Decrypt"]
 lanes = ["reader", "signals"]
@@ -52,16 +56,17 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."The Defiant"]
-lanes = ["reader", "signals"]
+# Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
+lanes = ["signals"]
 
 [feeds."Hacker News (100+ pts)"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."The New Stack"]
 lanes = ["reader", "signals"]
 
 [feeds."Import AI"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."ArXiv CS.AI"]
 lanes = ["rnd"]
@@ -69,14 +74,13 @@ lanes = ["rnd"]
 [feeds."Hugging Face Blog"]
 lanes = ["reader", "signals"]
 
-[feeds."DevOps.com"]
-lanes = ["reader", "signals"]
 
 [feeds."Changelog"]
 lanes = ["reader", "signals"]
 
 [feeds."Hyperallergic"]
-lanes = ["reader", "signals"]
+# URL fixed after the source audit; reader-only so signals input is unchanged.
+lanes = ["reader"]
 
 [feeds."This is Colossal"]
 lanes = ["reader", "signals"]
@@ -85,4 +89,13 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."Artnet News"]
-lanes = ["reader", "signals"]
+# Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
+lanes = ["signals"]
+
+# Reader replacements from the source audit: full text, reader-only (signals unchanged).
+
+[feeds."DL News"]
+lanes = ["reader"]
+
+[feeds."The Art Newspaper"]
+lanes = ["reader"]

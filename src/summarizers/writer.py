@@ -213,7 +213,7 @@ async def _claude_section(
         return None
     _record_usage(db, writer, run, reply.tokens_in, reply.tokens_out)
     before = dict(run.dropped)
-    draft = check_section(reply.text, articles, writer, validator, run)
+    draft = check_section(reply.text, articles, writer, validator, run, section)
     # Counted before dropped chunks are removed, so Claude's pass rate is measurable.
     stats["chunks"] = len(split_cited_chunks(reply.text))
     stats["dropped"] = {reason: run.dropped[reason] - before[reason] for reason in before}

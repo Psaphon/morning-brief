@@ -29,6 +29,35 @@ DETAIL_MAX_WORDS = 30
 
 STATUSES = ("happened", "scheduled", "ongoing")
 
+# Attribution: who is named (with the role the article gives them) and who said what.
+# A claim of kind "quoted" or "reported" must name its speaker; a plain "stated" fact
+# need not. Both lists are optional so an older reply (or stub) without them still parses.
+MAX_PEOPLE = 10
+MAX_CLAIMS = 6
+CLAIM_KINDS = ("stated", "quoted", "reported")
+ATTRIBUTED_KINDS = ("quoted", "reported")
+
+# Tone: a claim whose source sentence is loaded or evaluative is marked "evaluative" and
+# carries a ``neutral`` rewrite that states the concrete action. Writers use ``neutral``
+# in place of the source wording; the original stays in ``text`` as the quotable words.
+TONES = ("neutral", "evaluative")
+
+# The closed list of reader sections an extraction may name (config/sections.toml).
+# Kept here so the request schema needs no file read; tests/test_topic_routing.py checks
+# it matches the file.
+SECTION_IDS = (
+    "us-politics",
+    "florida-politics",
+    "world-news",
+    "crypto",
+    "software-dev",
+    "art",
+    "science-space",
+    "sports",
+    "reading",
+    "drop",
+)
+
 EXTRACTION_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -39,6 +68,32 @@ EXTRACTION_SCHEMA: dict = {
         "event_date": {"type": ["string", "null"]},
         "status": {"type": "string", "enum": list(STATUSES)},
         "is_roundup": {"type": "boolean"},
+        "people": {
+            "type": "array",
+            "maxItems": MAX_PEOPLE,
+            "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "role": {"type": "string"}},
+                "required": ["name", "role"],
+            },
+        },
+        "claims": {
+            "type": "array",
+            "maxItems": MAX_CLAIMS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(CLAIM_KINDS)},
+                    "speaker": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "tone": {"type": "string", "enum": list(TONES)},
+                    "neutral": {"type": "string"},
+                },
+                "required": ["text", "kind", "speaker", "subject", "tone", "neutral"],
+            },
+        },
+        "section": {"type": "string", "enum": list(SECTION_IDS)},
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
@@ -72,6 +127,26 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
 
 
+# Page-chrome counts a site prints around an article ("66 images, 0 videos", "1,200 words",
+# "word count"). They describe the page, never the events it reports.
+_PAGE_CHROME_RE = re.compile(
+    r"\b\d[\d,]*\s+(?:images?|photos?|pictures?|videos?|words?|slides?)\b|\bword count\b",
+    re.IGNORECASE,
+)
+
+
+def is_page_chrome(text: str) -> bool:
+    """True if *text* states an image, video or word count of the page itself."""
+    return bool(_PAGE_CHROME_RE.search(text))
+
+
+def _drop_page_chrome(text: str) -> str:
+    """*text* without page-chrome sentences."""
+    return " ".join(
+        s for s in _SENTENCE_SPLIT_RE.split(" ".join(text.split())) if not is_page_chrome(s)
+    )
+
+
 class ExtractionError(ValueError):
     """The model's reply is not a valid extraction."""
 
@@ -103,6 +178,63 @@ def _is_str_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _clean_people(value: Any) -> list[dict[str, str]]:
+    """Validate ``people``: a list of ``{name, role}`` with a non-empty name.
+
+    An empty role is allowed: it records that the article gives none, and the output
+    validator then refuses to introduce that person.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ExtractionError("people must be a list")
+    people: list[dict[str, str]] = []
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("role", ""), str)
+        ):
+            raise ExtractionError("each person must be an object with a string name and role")
+        name = " ".join(item["name"].split())
+        if not name:
+            raise ExtractionError("each person needs a name")
+        people.append({"name": name, "role": " ".join(item.get("role", "").split())})
+    return people[:MAX_PEOPLE]
+
+
+def _clean_claims(value: Any) -> list[dict[str, str]]:
+    """Validate ``claims``: a quoted or reported claim must have a ``speaker``."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ExtractionError("claims must be a list")
+    claims: list[dict[str, str]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ExtractionError("each claim must be an object")
+        fields = {k: item.get(k, "") for k in ("text", "kind", "speaker", "subject")}
+        if not all(isinstance(v, str) for v in fields.values()):
+            raise ExtractionError("claim text, kind, speaker and subject must be strings")
+        fields = {k: " ".join(v.split()) for k, v in fields.items()}
+        tone, neutral = item.get("tone") or "neutral", item.get("neutral") or ""
+        if tone not in TONES or not isinstance(neutral, str):
+            raise ExtractionError(f"claim tone must be one of {', '.join(TONES)}")
+        neutral = " ".join(neutral.split())
+        if tone == "evaluative" and not neutral:
+            raise ExtractionError("an evaluative claim needs a neutral rewrite")
+        if not fields["text"]:
+            raise ExtractionError("each claim needs text")
+        if fields["kind"] not in CLAIM_KINDS:
+            raise ExtractionError(f"claim kind must be one of {', '.join(CLAIM_KINDS)}")
+        if fields["kind"] in ATTRIBUTED_KINDS and not fields["speaker"]:
+            raise ExtractionError(f"a {fields['kind']} claim needs a speaker")
+        if tone == "evaluative":
+            fields.update(tone=tone, neutral=neutral)
+        claims.append(fields)
+    return claims[:MAX_CLAIMS]
+
+
 def _clean_ticker_sentiment(value: Any, allowed: frozenset[str]) -> dict[str, int]:
     """Keep only requested tickers whose value is exactly the int -1, 0 or 1.
 
@@ -129,6 +261,13 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
 
     Each ``details`` item is trimmed to one sentence of at most ``DETAIL_MAX_WORDS``
     words; items left empty are dropped and at most ``MAX_DETAILS`` are kept.
+
+    ``people`` (``{name, role}``) and ``claims`` (``{text, kind, speaker, subject}``, plus
+    ``tone`` and ``neutral`` when the source sentence is evaluative) are optional and
+    default to ``[]``; a ``quoted`` or ``reported`` claim without a ``speaker`` is invalid.
+
+    ``section`` is the id of a reader section (``SECTION_IDS``); a missing or unknown
+    value becomes ``None`` (the feed's own section is used) and never raises.
 
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
@@ -169,17 +308,27 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         except ValueError as e:
             raise ExtractionError(f"event_date is not a real date: {event_date}") from e
 
-    details = [trim_words(d, DETAIL_MAX_WORDS, max_sentences=1) for d in data["details"]]
+    what = _drop_page_chrome(what)
+    if not what:
+        raise ExtractionError("what_happened only states page metadata")
+    details = [
+        trim_words(_drop_page_chrome(d), DETAIL_MAX_WORDS, max_sentences=1) for d in data["details"]
+    ]
     details = [d for d in details if d][:MAX_DETAILS]
+    entities = [e for e in data["entities"] if not is_page_chrome(e)]
+    numbers = [n for n in data["numbers"] if not is_page_chrome(n)]
 
     return {
         "what_happened": trim_words(what, max_words),
         "details": details,
-        "entities": data["entities"],
-        "numbers": data["numbers"],
+        "entities": entities,
+        "numbers": numbers,
         "event_date": event_date,
         "status": data["status"],
         "is_roundup": data["is_roundup"],
+        "section": data.get("section") if data.get("section") in SECTION_IDS else None,
+        "people": _clean_people(data.get("people")),
+        "claims": _clean_claims(data.get("claims")),
         "ticker_sentiment": _clean_ticker_sentiment(
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),

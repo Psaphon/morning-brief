@@ -20,7 +20,10 @@ import httpx
 from ..config import OllamaConfig
 from ..http import make_client
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
+from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
+from ..validators.rules import validate_filler
+from ..validators.tone import validate_tone
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
@@ -94,10 +97,29 @@ Rules:
 - details: up to 4 more facts from the article (figures, who, when, what's next), each one \
 sentence, no repeats of what_happened, facts only.
 - Never state facts about the article itself (its source, site, category, publish date, \
-author byline, score or points). Only facts about the events it reports. If there are no more \
+author byline, score or points) or its page chrome (image, photo, video or word counts, \
+"66 images, 0 videos"). Only facts about the events it reports. If there are no more \
 facts, return fewer details or none.
-- event_date: the date of the event as YYYY-MM-DD, or null if the article gives none. \
-Resolve relative dates ("yesterday", "next Friday") against the published date.
+- event_date: the date the event happened (or will happen) as YYYY-MM-DD, not the date the \
+article was published, or null if the article gives none. Resolve relative dates \
+("yesterday", "next Friday") against the published date.
+- people: every person named in what_happened, details or claims, as {{name, role}}. Take the \
+role (job, title or relationship, e.g. "Senate minority leader") from the article; use "" if \
+the article gives none. Never guess a role.
+- claims: up to 6 statements that someone made, as {{text, kind, speaker, subject}}. kind is \
+"quoted" (their words), "reported" (said, claimed, announced, according to) or "stated" (the \
+article asserts it itself). speaker is who said it, exactly as named in the article, and is \
+required for quoted and reported. subject is who or what the statement is about ("" if none). \
+A statement about someone else's actions has that person as subject, not as speaker.
+- tone and neutral (on each claim): tone is "evaluative" when the source sentence uses loaded \
+or judgmental wording (for example "X doubled down on <loaded description>"), else "neutral". \
+For an evaluative claim, neutral is the same claim stated as a concrete action with no \
+judgment ("X announced <concrete action>"); use "" when tone is neutral. This applies the \
+same way whoever the subject is. Keep the loaded words only in text, as the source's wording.
+- section: where a reader would look for this story, by what it is about and not by the \
+source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
+sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
+interest relevance, such as a local crime report).
 - status: "happened", "scheduled" (still to come) or "ongoing".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \
@@ -592,6 +614,10 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "- source_article_ids lists the bracketed article IDs that informed that segment.\n"
         "- Total text across all segments: 500-1000 words.\n"
         "- Do not editorialize or speculate. Stick to what the summaries say.\n"
+        "- On the first mention of a person, give their role as the summaries state it. "
+        "If no role is given, leave the person out.\n"
+        "- Keep quotes and said-statements attached to their speaker; never give a "
+        "statement to the person it is about.\n"
         "- Output ONLY the JSON object. Do not include markdown fences or any other text."
     )
 
@@ -620,8 +646,12 @@ def with_details(db: Database, articles: list[dict]) -> list[dict]:
 
     Only articles that feed the briefing are looked up.
     """
-    details = db.get_extraction_details([a["id"] for a in _briefing_articles(articles)])
-    return [{**a, "details": details.get(a["id"], [])} for a in articles]
+    ids = [a["id"] for a in _briefing_articles(articles)]
+    details = db.get_extraction_details(ids)
+    attribution = db.get_extraction_attribution(ids)
+    return [
+        {**a, "details": details.get(a["id"], []), **attribution.get(a["id"], {})} for a in articles
+    ]
 
 
 def _briefing_summaries(articles: list[dict]) -> dict[str, list[tuple[int, str]]]:
@@ -633,11 +663,48 @@ def _briefing_summaries(articles: list[dict]) -> dict[str, list[tuple[int, str]]
     return by_category
 
 
+def _apply_attribution(text: str, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that misattribute a statement or name someone with no role.
+
+    Warn mode logs and keeps them. Articles saved before ``people`` existed carry nothing
+    to check against.
+    """
+    result = validate_attribution(
+        text,
+        [p for a in cited for p in a.get("people") or ()],
+        [c for a in cited for c in a.get("claims") or ()],
+    )
+    for item in result.dropped:
+        logger.info("Attribution check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
+
+
+def _apply_tone(text: str, section: str | None, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that use a loaded term outside an attributed quote.
+
+    Only the sections in ``config/loaded-terms.toml`` are checked. Warn mode logs and
+    keeps them.
+    """
+    result = validate_tone(text, section, [c for a in cited for c in a.get("claims") or ()])
+    for item in result.dropped:
+        logger.info("Tone check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
+
+
+def _apply_filler(text: str, cited_sources: list[str], validator: ValidatorRun) -> str:
+    """*text* without meta, truncated, cross-source and page-chrome sentences (warn: kept)."""
+    result = validate_filler(text, cited_sources)
+    for item in result.dropped:
+        logger.info("Filler check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
+
+
 def validate_briefing(
     rendered: str,
     segment_map_json: str | None,
     articles: list[dict],
     validator: ValidatorRun | None,
+    section: str | None = None,
 ) -> tuple[str, str | None]:
     """Ground-check a parsed briefing; return ``(rendered, segment_map_json)`` to save.
 
@@ -645,7 +712,8 @@ def validate_briefing(
     cites; a segment citing no known article is checked against the whole briefing
     input. A segment with every sentence dropped is removed, and the rendered text and
     segment map are rebuilt together so they stay consistent. ``rendered == ""`` means
-    nothing survived. With no validator, or mode ``off``, nothing changes.
+    nothing survived. With no validator, or mode ``off``, nothing changes. *section* (a
+    reader section id) turns on the loaded-term check for the sections that list it.
     """
     if validator is None or validator.mode == "off":
         return rendered, segment_map_json
@@ -658,11 +726,18 @@ def validate_briefing(
     if segment_map_json is None:  # plain-text fallback: no segments to cite
         return validator.apply(rendered, everything, "briefing"), None
 
+    by_id = {a["id"]: a for a in _briefing_articles(articles)}
     kept: list[dict] = []
     for seg in json.loads(segment_map_json):
         cited = [i for i in seg["source_article_ids"] if isinstance(i, int) and i in sources]
         source = "\n".join(sources[i] for i in cited) if cited else everything
         text = validator.apply(seg["text"], source, f"briefing segment {seg['topic']!r}")
+        if text:
+            text = _apply_attribution(text, [by_id[i] for i in cited if i in by_id], validator)
+        if text:
+            text = _apply_tone(text, section, [by_id[i] for i in cited if i in by_id], validator)
+        if text:
+            text = _apply_filler(text, [sources[i] for i in cited], validator)
         if text:
             kept.append({**seg, "text": text})
     if not kept:
@@ -870,9 +945,11 @@ async def generate_section_local(
         return None
     rendered, segment_map_json = _parse_briefing_response(raw)
     if segment_map_json is None:  # plain text: no segments to cite
-        rendered = validate_briefing(rendered, None, articles, validator)[0]
+        rendered = validate_briefing(rendered, None, articles, validator, section)[0]
         if not rendered:
             return None
         return [{"topic": section, "text": rendered, "source_article_ids": []}]
-    _, segment_map_json = validate_briefing(rendered, segment_map_json, articles, validator)
+    _, segment_map_json = validate_briefing(
+        rendered, segment_map_json, articles, validator, section
+    )
     return json.loads(segment_map_json) if segment_map_json else None

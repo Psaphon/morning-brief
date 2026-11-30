@@ -28,9 +28,17 @@ from .http import make_client
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
+from .processors.freshness import is_fresh
 from .processors.interest import filter_by_feed_minimum, load_interests
-from .processors.lanes import ReaderLaneDB, filter_lane, load_lanes_for_run
+from .processors.lanes import (
+    ReaderLaneDB,
+    Sections,
+    filter_lane,
+    load_lanes_for_run,
+    load_sections,
+)
 from .processors.posts import group_posts
+from .processors.reading import build_pool, build_reading
 from .publishers.html import render_dashboard
 from .publishers.terminal import render_terminal
 from .summarizers.claude_writer import WriterRun
@@ -162,6 +170,28 @@ def _emit_signals(config, db, todays: list[dict], lanes, ticker_map, timer: Stag
     timer.lap("signals")
 
 
+async def _build_reading(config, reader_db, todays: list[dict], lanes, interests) -> list[dict]:
+    """The Reading list (optional, non-fatal): [] on any failure or when disabled."""
+    if config.reading_count <= 0:
+        return []
+    try:
+        reader = reader_db.route(filter_lane(todays, "reader", lanes), include_reading=True)
+        reading_lane = filter_lane(todays, "reading", lanes)
+        extra = reader_db.get_extraction_details([a["id"] for a in reading_lane + reader])
+        pool = build_pool(
+            [{**a, "details": extra.get(a["id"], [])} for a in reader],
+            [{**a, "details": extra.get(a["id"], [])} for a in reading_lane],
+            interests,
+        )
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        items = await build_reading(pool, interests, today, config.ollama, config.reading_count)
+        logger.info("Reading: %d items from a pool of %d", len(items), len(pool))
+        return items
+    except Exception:
+        logger.exception("Reading section failed; page renders without it")
+        return []
+
+
 async def run_pipeline() -> None:
     """Execute the full Morning Brief pipeline."""
     config = load_config()
@@ -180,6 +210,12 @@ async def run_pipeline() -> None:
 
         # Feed lanes decide where each feed's articles are used (loaded once per run).
         lanes = load_lanes_for_run(config.feeds_overlay)
+        sections: Sections | None
+        try:
+            sections = load_sections()
+        except (OSError, ValueError):
+            logger.exception("Sections file unusable; articles keep their feed's category")
+            sections = None
 
         # Stage 1: Fetch all data sources in parallel
         logger.info("Stage 1: Fetching data sources...")
@@ -327,7 +363,13 @@ async def run_pipeline() -> None:
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
         try:
-            candidates = filter_lane(db.get_unsummarized_articles(), "reader", lanes)
+            unsummarized_all = db.get_unsummarized_articles()
+            candidates = filter_lane(unsummarized_all, "reader", lanes)
+            # Reading-lane feeds are extracted too: the Reading list needs their notes.
+            have = {a["id"] for a in candidates}
+            candidates += [
+                a for a in filter_lane(unsummarized_all, "reading", lanes) if a["id"] not in have
+            ]
             # Dedupe before selecting so duplicates never use an LLM call and the
             # freed slot is refilled from the category's next article.
             interests = load_interests()
@@ -394,6 +436,14 @@ async def run_pipeline() -> None:
                                 if d
                             ]
                             extraction = {**extraction, "what_happened": kept, "details": details}
+                        if not is_fresh(
+                            extraction,
+                            by_id[result.article_id],
+                            freshness_days=config.freshness_days,
+                        ):
+                            # Same flag as a failed extraction: out of the briefing, not retried.
+                            db.mark_extraction_failed(result.article_id)
+                            continue
                         db.save_extraction(result.article_id, extraction, result.model)
                         saved += 1
                     elif result.extraction_failed:
@@ -415,7 +465,7 @@ async def run_pipeline() -> None:
         # SUMMARY_WRITER=local (default) is the single local briefing; claude writes
         # per section and falls back to local (see summarizers/writer.py).
         logger.info("Generating daily briefing...")
-        reader_db = ReaderLaneDB(db, lanes)  # briefing reads reader-lane articles only
+        reader_db = ReaderLaneDB(db, lanes, sections)  # briefing reads reader-lane articles only
         writer_run = WriterRun()
         briefing = await write_sections(reader_db, config, validator, writer_run)
         if briefing:
@@ -434,7 +484,9 @@ async def run_pipeline() -> None:
 
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
-        all_articles = filter_lane(db.get_todays_articles(), "reader", lanes)
+        todays_all = db.get_todays_articles()
+        all_articles = reader_db.get_todays_articles()
+        reading_items = await _build_reading(config, reader_db, todays_all, lanes, interests)
         market = db.get_latest_market_data()
         health = db.get_latest_health_checks()
         daily_art = db.get_todays_artwork()
@@ -449,6 +501,7 @@ async def run_pipeline() -> None:
             briefing=briefing,
             briefing_segments=briefing_segments,
             interests=interests,
+            reading=reading_items,
             output_path=output_path,
             hmac_key=config.dashboard_hmac_key,
             brief_id=today_brief_id,

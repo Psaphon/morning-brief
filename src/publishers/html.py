@@ -31,6 +31,9 @@ CATEGORY_ORDER = [
     "Crypto / Web3 / ReFi",
     "Software Dev / DevOps / AI / ML",
     "Art / Ceramics / Visual",
+    "Science / Space",
+    "Sports",
+    "Reading",
 ]
 
 
@@ -256,6 +259,7 @@ def render_dashboard(
     brief_id: str = "",
     interests: Interests | None = None,
     contact_email: str = "",
+    reading: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render the HTML dashboard.
 
@@ -276,6 +280,8 @@ def render_dashboard(
             the articles JSON). None or empty adds nothing.
         contact_email: Operator contact (CONTACT_EMAIL), injected at build time into a
             footer line. Empty leaves the line out.
+        reading: Reading-list items (``title``, ``domain``, ``why``, ``url``) from
+            ``processors.reading.build_reading``; None or empty adds no Reading list.
     """
     env = Environment(
         loader=FileSystemLoader(str(template_dir)),
@@ -341,6 +347,7 @@ def render_dashboard(
         cited_sections_json=_script_json(build_cited_sections(briefing_segments, articles_by_id)),
         dashboard_token=dashboard_token,
         contact_email=contact_email.strip(),
+        reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],
     )
 
     if output_path:

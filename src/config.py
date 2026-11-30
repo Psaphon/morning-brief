@@ -133,11 +133,13 @@ class Config:
     signals_enabled: bool = False
     signals_dir: Path = Path("data/signals")
     dedupe_window_hours: int = 48
+    freshness_days: int = 4
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
     banned_overlay: Path | None = None
     reader_max_per_category: int = 15
     reader_max_total: int = 120
+    reading_count: int = 6
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -263,11 +265,13 @@ def load_config() -> Config:
         signals_enabled=os.environ.get("SIGNALS_ENABLED", "").lower() in ("1", "true", "yes"),
         signals_dir=Path(os.environ.get("SIGNALS_DIR", "data/signals")),
         dedupe_window_hours=int(os.environ.get("DEDUPE_WINDOW_HOURS", "48")),
+        freshness_days=int(os.environ.get("FRESHNESS_DAYS", "4") or "4"),
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,
         reader_max_per_category=int(os.environ.get("READER_MAX_PER_CATEGORY", "15")),
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),
+        reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],

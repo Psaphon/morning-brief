@@ -1,0 +1,48 @@
+# Reader sections: the closed list an article's extraction may name in `section`.
+# Order here is page order. `name` is the heading shown on the page and is also the
+# feed category it replaces (a feed whose category starts with `name` defaults to it).
+# `collapsed` = start collapsed on the page. `drop` is not a page section: items
+# routed to it are left out of every section. An unknown or missing `section` falls
+# back to the section of the feed's own category (src/processors/lanes.py).
+
+[[sections]]
+id = "us-politics"
+name = "US Politics"
+
+[[sections]]
+id = "florida-politics"
+name = "Florida Politics"
+
+[[sections]]
+id = "world-news"
+name = "World News"
+
+[[sections]]
+id = "crypto"
+name = "Crypto / Web3 / ReFi"
+
+[[sections]]
+id = "software-dev"
+name = "Software Dev / DevOps / AI / ML"
+
+[[sections]]
+id = "art"
+name = "Art / Ceramics / Visual"
+
+[[sections]]
+id = "science-space"
+name = "Science / Space"
+
+[[sections]]
+id = "sports"
+name = "Sports"
+
+[[sections]]
+id = "reading"
+name = "Reading"
+collapsed = true
+
+[[sections]]
+id = "drop"
+name = "Drop"
+drop = true

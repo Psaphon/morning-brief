@@ -20,7 +20,10 @@ from pathlib import Path
 import httpx
 
 from ..config import WriterConfig
+from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
+from ..validators.rules import check_chunk_filler
+from ..validators.tone import check_chunk_tone
 from .local import _briefing_text
 
 logger = logging.getLogger(__name__)
@@ -29,6 +32,8 @@ CREDENTIAL_NAME = "anthropic_api_key"
 ANTHROPIC_VERSION = "2023-06-01"
 THINKING_HEADROOM_TOKENS = 4000
 DROP_REASONS = ("uncited", "unknown_id", "number", "name", "banned")
+# Attribution reasons are counted only when they occur, so the stored shape is unchanged.
+ATTRIBUTION_REASONS = ("misattribution", "no_role")
 
 _MARKER_RE = re.compile(r"\[\[([^\[\]]*)\]\]")
 
@@ -42,6 +47,15 @@ no speculation, no filler.
 marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the \
 ids given. Put the marker after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Report what happened in neutral terms, the same way whoever the subject is. Use the \
+neutral wording of a statement when one is given. Loaded or evaluative words appear only \
+inside a direct quote that names its speaker.
+- On the first mention of a person, give their role from the article (for example "Maria \
+Alvarez, the Senate minority leader"). Never name a person whose role the article does not \
+give: leave them out. Use "People" and "Statements" lines when an article has them.
+- Keep every quote and every "said" statement attached to its speaker, and never give a \
+statement to the person it is about. A statement about someone else's term or actions \
+names the speaker and the subject.
 - Write {min_words} to {max_words} words of prose paragraphs. No headings, no lists, \
 no preamble."""
 
@@ -157,6 +171,19 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
         if details:
             lines.append("Details:")
             lines.extend(f"- {d}" for d in details)
+        people = people_from(article.get("people"))
+        if people:
+            lines.append("People:")
+            lines.extend(f"- {p.name}: {p.role or 'role not given'}" for p in people)
+        claims = claims_from(article.get("claims"))
+        if claims:
+            lines.append("Statements:")
+            for c in claims:
+                who = f"{c.speaker} ({c.kind})" if c.speaker else "stated by the article"
+                about = f" [about {c.subject}]" if c.subject else ""
+                # An evaluative claim is given in its neutral wording; the source's loaded
+                # words are not shown to the writer.
+                lines.append(f"- {who}{about}: {c.neutral or c.text}")
         lines.append("")
     return {
         "model": config.model,
@@ -254,6 +281,7 @@ def check_section(
     config: WriterConfig,
     validator: ValidatorRun | None,
     run: WriterRun,
+    section: str | None = None,
 ) -> SectionDraft | None:
     """Validate a reply chunk by chunk; None means the section should fall back.
 
@@ -267,12 +295,14 @@ def check_section(
     kept: list[tuple[str, list[int]]] = []
     dropped = 0
     for body, ids in chunks:
-        reason = _chunk_failure(body, ids, sources, validator)
+        reason = _chunk_failure(
+            body, ids, sources, validator, {a["id"]: a for a in articles}, section
+        )
         if reason is None:
             kept.append((body, [i for i in ids if isinstance(i, int)]))
         else:
             dropped += 1
-            run.dropped[reason] += 1
+            run.dropped[reason] = run.dropped.get(reason, 0) + 1
             logger.info("Writer dropped a chunk (%s): %s", reason, body.strip()[:120])
     total = len(chunks)
     if not kept or dropped / total > config.max_drop_share:
@@ -295,6 +325,8 @@ def _chunk_failure(
     ids: list[int | str],
     sources: dict[int, str],
     validator: ValidatorRun | None,
+    by_id: dict[int, dict] | None = None,
+    section: str | None = None,
 ) -> str | None:
     if not ids:
         return "uncited"
@@ -308,6 +340,26 @@ def _chunk_failure(
         allowlist=validator.allowlist,
         phrases=validator.phrases,
     )
+    if reason is None:
+        cited = [(by_id or {})[i] for i in ids if isinstance(i, int) and i in (by_id or {})]
+        reason = check_chunk_attribution(
+            body,
+            [p for a in cited for p in a.get("people") or ()],
+            [c for a in cited for c in a.get("claims") or ()],
+        )
+    if reason is None:
+        reason = check_chunk_tone(
+            body,
+            section,
+            [
+                c
+                for i in ids
+                if isinstance(i, int)
+                for c in (by_id or {}).get(i, {}).get("claims") or ()
+            ],
+        )
+    if reason is None:
+        reason = check_chunk_filler(body, [sources[i] for i in ids if isinstance(i, int)])
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])
         return None

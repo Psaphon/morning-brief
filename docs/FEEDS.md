@@ -17,7 +17,7 @@ This is the living registry of all data sources. Update status as feeds are test
 | The Intercept | `https://theintercept.com/feed/` | active | Investigative, national security focus |
 | NPR Politics | `https://feeds.npr.org/1014/rss.xml` | active | Publicly funded, factual |
 | PBS NewsHour | `https://www.pbs.org/newshour/feeds/rss/politics` | active | Publicly funded |
-| PolitiFact | `https://www.politifact.com/rss/all/` | active | Fact-checking |
+| PolitiFact | `https://www.politifact.com/rss/factchecks/` | active | Fact-checking (old `/rss/all/` returns 404) |
 | POLITICO | `https://www.politico.com/rss/politicopicks.xml` | broken | 403 Forbidden — blocks automated access |
 
 ### Florida Politics
@@ -48,6 +48,7 @@ This is the living registry of all data sources. Update status as feeds are test
 | Decrypt | `https://decrypt.co/feed` | active | Crypto + Web3 |
 | Ethereum Foundation Blog | `https://blog.ethereum.org/en/feed.xml` | active | Official EF updates |
 | The Defiant | `https://thedefiant.io/api/feed` | active | DeFi-focused |
+| DL News | `https://www.dlnews.com/arc/outboundfeeds/rss/` | active | DeFi and crypto, full text (reader for The Defiant) |
 | Week in Ethereum | `https://weekinethereumnews.com/feed/` | broken | SSL certificate mismatch |
 | CARBON Copy (ReFi) | TBD — check paragraph.xyz | untested | ReFi-specific aggregator |
 | ReFi DAO Blog | `https://blog.refidao.com/` | broken | Malformed XML — not well-formed |
@@ -61,7 +62,7 @@ This is the living registry of all data sources. Update status as feeds are test
 | Import AI | `https://importai.substack.com/feed` | active | Weekly AI newsletter |
 | ArXiv CS.AI | `https://rss.arxiv.org/rss/cs.AI` | active | Academic AI papers |
 | Hugging Face Blog | `https://huggingface.co/blog/feed.xml` | active | ML/AI tools and research |
-| DevOps.com | `https://devops.com/feed/` | active | DevOps industry |
+| DevOps.com | `https://devops.com/feed/` | broken | 403 Forbidden: blocks automated access (The New Stack covers the area) |
 | TLDR Newsletter | TBD — check for RSS | untested | Daily dev news digest |
 | Changelog | `https://changelog.com/feed` | active | Dev news podcast/blog |
 
@@ -69,11 +70,12 @@ This is the living registry of all data sources. Update status as feeds are test
 
 | Source | Feed URL | Status | Notes |
 |--------|----------|--------|-------|
-| Hyperallergic | `https://hyperallergic.com/feed/` | active | Contemporary art, ~8/day |
+| Hyperallergic | `https://hyperallergic.com/rss/` | active | Contemporary art, ~8/day |
 | This is Colossal | `https://www.thisiscolossal.com/feed/` | active | Art, design, visual culture |
 | Contemporary Art Daily | `https://contemporaryartdaily.com/feed/` | active | Gallery exhibitions |
 | e-flux | `https://www.e-flux.com/rss/` | broken | 404 Not Found |
 | Artnet News | `https://news.artnet.com/feed/` | active | Art market and culture |
+| The Art Newspaper | `https://www.theartnewspaper.com/rss.xml` | active | Art world news, full text (reader for Artnet News) |
 | r/ceramics | `https://www.reddit.com/r/ceramics/.rss` | broken | 403 Blocked — Reddit blocks automated access |
 
 ---

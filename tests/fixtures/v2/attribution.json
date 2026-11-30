@@ -1,0 +1,31 @@
+{
+  "note": "Synthetic. Person A (Alvarez) makes a statement about person B's (Reed's) term.",
+  "source": "Maria Alvarez, the Senate minority leader, said Tom Reed's term as governor left the state's rainy-day fund empty. Reed, the former governor, did not respond.",
+  "people": [
+    {"name": "Maria Alvarez", "role": "Senate minority leader"},
+    {"name": "Tom Reed", "role": "former governor"}
+  ],
+  "claims": [
+    {
+      "text": "Reed's term as governor left the state's rainy-day fund empty.",
+      "kind": "reported",
+      "speaker": "Maria Alvarez",
+      "subject": "Tom Reed"
+    }
+  ],
+  "misattributed": "Alvarez said her term as governor left the state's rainy-day fund empty.",
+  "correct": "Alvarez said Reed's term as governor left the state's rainy-day fund empty.",
+  "wrong_speaker": "Reed said Alvarez's term as governor left the state's rainy-day fund empty.",
+  "roleless": {
+    "people": [
+      {"name": "Maria Alvarez", "role": ""},
+      {"name": "Tom Reed", "role": ""}
+    ],
+    "sentence": "Alvarez said Reed's term as governor left the state's rainy-day fund empty.",
+    "with_role_in_sentence": "Maria Alvarez, the Senate minority leader, said Reed, the former governor, left the state's rainy-day fund empty."
+  },
+  "page": {
+    "topic": "State budget",
+    "text": "Maria Alvarez, the Senate minority leader, said Tom Reed's term as governor left the state's rainy-day fund empty. Alvarez did not give a figure."
+  }
+}

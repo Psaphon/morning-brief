@@ -1,0 +1,14 @@
+# Meta-sentence patterns: sentences whose subject is the coverage itself.
+# Each entry is a case-insensitive regular expression searched in the sentence.
+# Edits here take effect on the next run; no code change is needed.
+
+[meta]
+patterns = [
+  '^other (?:coverage|reports?|outlets?|sources?|articles?|stories)\b',
+  '^(?:a|an|one|another|the) (?:review|report|article|story|piece|analysis|summary) (?:noted|said|stated|observed|found|mentioned|added|explained) that\b',
+  '^in other news\b',
+  '^elsewhere in (?:the )?(?:news|coverage)\b',
+  '^(?:meanwhile|separately),? (?:other )?(?:coverage|reports?)\b',
+  '\bhas (?:two|three|four|five|several) (?:matters|items|stories|developments) in view\b',
+  '\b(?:coverage|reporting) (?:also )?(?:looked|looks|focused|touched|turned) (?:at|on|upon)\b',
+]

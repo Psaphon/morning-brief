@@ -3,6 +3,8 @@
 * ``reader``  — the briefing and the dashboard.
 * ``signals`` — the per-ticker signals.
 * ``rnd``     — stored in the DB only; never shown in the briefing or on the page.
+* ``reading`` — the Reading section only; a feed in this lane is kept out of the news
+  sections (see ``src/processors/reading.py``).
 
 Lanes are per feed (keyed by the feed's ``source`` name), declared in
 ``config/feed_lanes.toml``. A per-host overlay file (``$MORNING_BRIEF_FEEDS_OVERLAY``)
@@ -22,7 +24,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-VALID_LANES = frozenset({"reader", "signals", "rnd"})
+VALID_LANES = frozenset({"reader", "signals", "rnd", "reading"})
 BUILTIN_DEFAULT = frozenset({"reader", "signals"})
 VALID_KINDS = frozenset({"article", "post", "newsletter"})
 DEFAULT_KIND = "article"
@@ -30,6 +32,8 @@ DEFAULT_KIND = "article"
 POST_DEFAULT_LANES = frozenset({"reader"})
 # Anchored to the repo root so the lookup does not depend on the working directory.
 DEFAULT_LANES_PATH = Path(__file__).resolve().parents[2] / "config" / "feed_lanes.toml"
+DEFAULT_SECTIONS_PATH = Path(__file__).resolve().parents[2] / "config" / "sections.toml"
+DROP = "drop"
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,69 @@ class FeedLanes:
     def kind_for(self, source: str) -> str:
         """``article`` (default), ``post`` or ``newsletter``."""
         return self.kinds.get(source, DEFAULT_KIND)
+
+
+@dataclass(frozen=True)
+class Sections:
+    """The closed reader-section list from ``config/sections.toml``, in page order."""
+
+    names: dict[str, str]  # id -> display name, in page order
+    collapsed: frozenset[str] = frozenset()
+
+    def default_for(self, category: str) -> str | None:
+        """Id of the section a feed *category* belongs to, or None if it matches none."""
+        for sid, name in self.names.items():
+            if sid != DROP and category.startswith(name):
+                return sid
+        return None
+
+    def display_order(self) -> list[str]:
+        return [name for sid, name in self.names.items() if sid != DROP]
+
+
+def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
+    """Load the section list; it must include ``drop`` and have unique ids and names."""
+    entries = _read(path).get("sections")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError(f"{path}: needs a non-empty [[sections]] list")
+    names: dict[str, str] = {}
+    collapsed: set[str] = set()
+    for entry in entries:
+        sid, name = entry.get("id"), entry.get("name")
+        if not (isinstance(sid, str) and sid and isinstance(name, str) and name):
+            raise ValueError(f"{path}: each section needs an id and a name, got {entry!r}")
+        if sid in names:
+            raise ValueError(f"{path}: duplicate section id {sid!r}")
+        names[sid] = name
+        if entry.get("collapsed"):
+            collapsed.add(sid)
+    if DROP not in names:
+        raise ValueError(f"{path}: the list must include {DROP!r}")
+    return Sections(names=names, collapsed=frozenset(collapsed))
+
+
+def route_articles(
+    articles: list[dict[str, Any]],
+    extracted: dict[Any, str | None],
+    sections: Sections,
+) -> list[dict[str, Any]]:
+    """Section each reader article by what it is about; the feed's category is the fallback.
+
+    *extracted* maps article id to the ``section`` its extraction named. A valid id
+    replaces the article's ``category`` with that section's display name; a missing or
+    unknown one leaves the feed's category. ``drop`` removes the article.
+    """
+    routed: list[dict[str, Any]] = []
+    for article in articles:
+        sid = extracted.get(article.get("id"))
+        if sid not in sections.names:
+            sid = None
+        if sid == DROP:
+            continue
+        if sid is not None:
+            article = {**article, "category": sections.names[sid]}
+        routed.append(article)
+    return routed
 
 
 def _parse_lanes(value: Any, where: str) -> frozenset[str]:
@@ -162,12 +229,32 @@ class ReaderLaneDB:
     changing their signatures. Every other attribute is delegated unchanged.
     """
 
-    def __init__(self, db: Any, feed_lanes: FeedLanes) -> None:
+    def __init__(self, db: Any, feed_lanes: FeedLanes, sections: Sections | None = None) -> None:
         self._db = db
         self._lanes = feed_lanes
+        self._sections = sections
 
     def get_todays_articles(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
-        return filter_lane(self._db.get_todays_articles(*args, **kwargs), "reader", self._lanes)
+        articles = filter_lane(self._db.get_todays_articles(*args, **kwargs), "reader", self._lanes)
+        articles = [
+            a for a in articles if "reading" not in self._lanes.lanes_for(a.get("source", ""))
+        ]
+        return self.route(articles)
+
+    def route(
+        self, articles: list[dict[str, Any]], include_reading: bool = False
+    ) -> list[dict[str, Any]]:
+        """Apply content-based sections (no-op without a section list).
+
+        Articles routed to the Reading section belong to the Reading list, not the news
+        sections, so they are dropped unless *include_reading* is set.
+        """
+        if self._sections is not None:
+            found = self._db.get_extraction_sections([a["id"] for a in articles if "id" in a])
+            articles = route_articles(articles, found, self._sections)
+        if include_reading:
+            return articles
+        return [a for a in articles if a.get("category") != "Reading"]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._db, name)
