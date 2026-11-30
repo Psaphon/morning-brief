@@ -2176,7 +2176,7 @@ Stop `source-audit` from calling a healthy but low-volume feed "failing".
 
 **Branch:** `feature/fetch-probe`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Superseded by #125 (2026-11-30): the probe was run in session with these variants plus Accept, Accept-Encoding and redirects. Cause: NPR stalls any request whose User-Agent contains an email address. The table is in the #125 PR body and the private Source Audit artifact. A generic probe command is kept in FEATURE-REQUESTS.
 **Requires:** both
 
 ### Goal
@@ -2210,7 +2210,7 @@ Find out why the pipeline's HTTP client times out on some article pages that cur
 
 **Branch:** `feature/feed-fetch-options`
 **Depends on:** fetch-probe
-**Status:** Ready (supervised)
+**Status:** Superseded by #125 (2026-11-30): the fix is global and honest (the contact email moves to the From header for every feed; EDGAR keeps it in the User-Agent per SEC policy), so no per-feed options are needed. NPR Politics is back in the reader since v0.6.1. Kept in FEATURE-REQUESTS in case a future site needs a per-feed setting.
 **Requires:** both
 
 ### Goal
