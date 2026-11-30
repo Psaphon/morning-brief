@@ -20,6 +20,7 @@ import httpx
 from ..config import OllamaConfig
 from ..http import make_client
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
+from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
@@ -98,6 +99,14 @@ author byline, score or points). Only facts about the events it reports. If ther
 facts, return fewer details or none.
 - event_date: the date of the event as YYYY-MM-DD, or null if the article gives none. \
 Resolve relative dates ("yesterday", "next Friday") against the published date.
+- people: every person named in what_happened, details or claims, as {{name, role}}. Take the \
+role (job, title or relationship, e.g. "Senate minority leader") from the article; use "" if \
+the article gives none. Never guess a role.
+- claims: up to 6 statements that someone made, as {{text, kind, speaker, subject}}. kind is \
+"quoted" (their words), "reported" (said, claimed, announced, according to) or "stated" (the \
+article asserts it itself). speaker is who said it, exactly as named in the article, and is \
+required for quoted and reported. subject is who or what the statement is about ("" if none). \
+A statement about someone else's actions has that person as subject, not as speaker.
 - status: "happened", "scheduled" (still to come) or "ongoing".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \
@@ -592,6 +601,10 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "- source_article_ids lists the bracketed article IDs that informed that segment.\n"
         "- Total text across all segments: 500-1000 words.\n"
         "- Do not editorialize or speculate. Stick to what the summaries say.\n"
+        "- On the first mention of a person, give their role as the summaries state it. "
+        "If no role is given, leave the person out.\n"
+        "- Keep quotes and said-statements attached to their speaker; never give a "
+        "statement to the person it is about.\n"
         "- Output ONLY the JSON object. Do not include markdown fences or any other text."
     )
 
@@ -620,8 +633,12 @@ def with_details(db: Database, articles: list[dict]) -> list[dict]:
 
     Only articles that feed the briefing are looked up.
     """
-    details = db.get_extraction_details([a["id"] for a in _briefing_articles(articles)])
-    return [{**a, "details": details.get(a["id"], [])} for a in articles]
+    ids = [a["id"] for a in _briefing_articles(articles)]
+    details = db.get_extraction_details(ids)
+    attribution = db.get_extraction_attribution(ids)
+    return [
+        {**a, "details": details.get(a["id"], []), **attribution.get(a["id"], {})} for a in articles
+    ]
 
 
 def _briefing_summaries(articles: list[dict]) -> dict[str, list[tuple[int, str]]]:
@@ -631,6 +648,22 @@ def _briefing_summaries(articles: list[dict]) -> dict[str, list[tuple[int, str]]
         cat = article.get("category", "General")
         by_category.setdefault(cat, []).append((article["id"], _briefing_text(article)))
     return by_category
+
+
+def _apply_attribution(text: str, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that misattribute a statement or name someone with no role.
+
+    Warn mode logs and keeps them. Articles saved before ``people`` existed carry nothing
+    to check against.
+    """
+    result = validate_attribution(
+        text,
+        [p for a in cited for p in a.get("people") or ()],
+        [c for a in cited for c in a.get("claims") or ()],
+    )
+    for item in result.dropped:
+        logger.info("Attribution check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
 
 
 def validate_briefing(
@@ -658,11 +691,14 @@ def validate_briefing(
     if segment_map_json is None:  # plain-text fallback: no segments to cite
         return validator.apply(rendered, everything, "briefing"), None
 
+    by_id = {a["id"]: a for a in _briefing_articles(articles)}
     kept: list[dict] = []
     for seg in json.loads(segment_map_json):
         cited = [i for i in seg["source_article_ids"] if isinstance(i, int) and i in sources]
         source = "\n".join(sources[i] for i in cited) if cited else everything
         text = validator.apply(seg["text"], source, f"briefing segment {seg['topic']!r}")
+        if text:
+            text = _apply_attribution(text, [by_id[i] for i in cited if i in by_id], validator)
         if text:
             kept.append({**seg, "text": text})
     if not kept:
