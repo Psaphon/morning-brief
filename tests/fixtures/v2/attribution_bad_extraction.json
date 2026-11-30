@@ -1,0 +1,21 @@
+{
+  "what_happened": "Senate minority leader Maria Alvarez criticized former governor Tom Reed's term.",
+  "details": [],
+  "entities": ["Maria Alvarez", "Tom Reed"],
+  "numbers": [],
+  "event_date": "2026-03-04",
+  "status": "happened",
+  "is_roundup": false,
+  "people": [
+    {"name": "Maria Alvarez", "role": "Senate minority leader"},
+    {"name": "Tom Reed", "role": "former governor"}
+  ],
+  "claims": [
+    {
+      "text": "Reed's term left the state's rainy-day fund empty.",
+      "kind": "quoted",
+      "speaker": "",
+      "subject": "Tom Reed"
+    }
+  ]
+}

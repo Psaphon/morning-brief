@@ -29,6 +29,14 @@ DETAIL_MAX_WORDS = 30
 
 STATUSES = ("happened", "scheduled", "ongoing")
 
+# Attribution: who is named (with the role the article gives them) and who said what.
+# A claim of kind "quoted" or "reported" must name its speaker; a plain "stated" fact
+# need not. Both lists are optional so an older reply (or stub) without them still parses.
+MAX_PEOPLE = 10
+MAX_CLAIMS = 6
+CLAIM_KINDS = ("stated", "quoted", "reported")
+ATTRIBUTED_KINDS = ("quoted", "reported")
+
 EXTRACTION_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -39,6 +47,29 @@ EXTRACTION_SCHEMA: dict = {
         "event_date": {"type": ["string", "null"]},
         "status": {"type": "string", "enum": list(STATUSES)},
         "is_roundup": {"type": "boolean"},
+        "people": {
+            "type": "array",
+            "maxItems": MAX_PEOPLE,
+            "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string"}, "role": {"type": "string"}},
+                "required": ["name", "role"],
+            },
+        },
+        "claims": {
+            "type": "array",
+            "maxItems": MAX_CLAIMS,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(CLAIM_KINDS)},
+                    "speaker": {"type": "string"},
+                    "subject": {"type": "string"},
+                },
+                "required": ["text", "kind", "speaker", "subject"],
+            },
+        },
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
@@ -103,6 +134,55 @@ def _is_str_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _clean_people(value: Any) -> list[dict[str, str]]:
+    """Validate ``people``: a list of ``{name, role}`` with a non-empty name.
+
+    An empty role is allowed: it records that the article gives none, and the output
+    validator then refuses to introduce that person.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ExtractionError("people must be a list")
+    people: list[dict[str, str]] = []
+    for item in value:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("name"), str)
+            or not isinstance(item.get("role", ""), str)
+        ):
+            raise ExtractionError("each person must be an object with a string name and role")
+        name = " ".join(item["name"].split())
+        if not name:
+            raise ExtractionError("each person needs a name")
+        people.append({"name": name, "role": " ".join(item.get("role", "").split())})
+    return people[:MAX_PEOPLE]
+
+
+def _clean_claims(value: Any) -> list[dict[str, str]]:
+    """Validate ``claims``: a quoted or reported claim must have a ``speaker``."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ExtractionError("claims must be a list")
+    claims: list[dict[str, str]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ExtractionError("each claim must be an object")
+        fields = {k: item.get(k, "") for k in ("text", "kind", "speaker", "subject")}
+        if not all(isinstance(v, str) for v in fields.values()):
+            raise ExtractionError("claim text, kind, speaker and subject must be strings")
+        fields = {k: " ".join(v.split()) for k, v in fields.items()}
+        if not fields["text"]:
+            raise ExtractionError("each claim needs text")
+        if fields["kind"] not in CLAIM_KINDS:
+            raise ExtractionError(f"claim kind must be one of {', '.join(CLAIM_KINDS)}")
+        if fields["kind"] in ATTRIBUTED_KINDS and not fields["speaker"]:
+            raise ExtractionError(f"a {fields['kind']} claim needs a speaker")
+        claims.append(fields)
+    return claims[:MAX_CLAIMS]
+
+
 def _clean_ticker_sentiment(value: Any, allowed: frozenset[str]) -> dict[str, int]:
     """Keep only requested tickers whose value is exactly the int -1, 0 or 1.
 
@@ -129,6 +209,10 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
 
     Each ``details`` item is trimmed to one sentence of at most ``DETAIL_MAX_WORDS``
     words; items left empty are dropped and at most ``MAX_DETAILS`` are kept.
+
+    ``people`` (``{name, role}``) and ``claims`` (``{text, kind, speaker, subject}``) are
+    optional and default to ``[]``; a ``quoted`` or ``reported`` claim without a
+    ``speaker`` is invalid.
 
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
@@ -180,6 +264,8 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "event_date": event_date,
         "status": data["status"],
         "is_roundup": data["is_roundup"],
+        "people": _clean_people(data.get("people")),
+        "claims": _clean_claims(data.get("claims")),
         "ticker_sentiment": _clean_ticker_sentiment(
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),
