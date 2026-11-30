@@ -559,6 +559,24 @@ class Database:
                 out[row["article_id"]] = [d for d in details if isinstance(d, str)]
         return out
 
+    def get_extraction_sections(self, article_ids: list[int]) -> dict[int, str | None]:
+        """The ``section`` each article's stored extraction named (None if absent or invalid)."""
+        out: dict[int, str | None] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    section = json.loads(row["json"]).get("section")
+                except (json.JSONDecodeError, AttributeError):
+                    section = None
+                out[row["article_id"]] = section if isinstance(section, str) else None
+        return out
+
     def get_extraction_attribution(self, article_ids: list[int]) -> dict[int, dict[str, list]]:
         """Stored ``people`` and ``claims`` per article id (empty lists when missing or old)."""
         out: dict[int, dict[str, list]] = {}
