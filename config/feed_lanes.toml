@@ -97,6 +97,3 @@ lanes = ["signals"]
 
 [feeds."DL News"]
 lanes = ["reader"]
-
-[feeds."The Art Newspaper"]
-lanes = ["reader"]

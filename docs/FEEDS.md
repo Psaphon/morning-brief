@@ -75,7 +75,6 @@ This is the living registry of all data sources. Update status as feeds are test
 | Contemporary Art Daily | `https://contemporaryartdaily.com/feed/` | active | Gallery exhibitions |
 | e-flux | `https://www.e-flux.com/rss/` | broken | 404 Not Found |
 | Artnet News | `https://news.artnet.com/feed/` | active | Art market and culture |
-| The Art Newspaper | `https://www.theartnewspaper.com/rss.xml` | active | Art world news, full text (reader for Artnet News) |
 | r/ceramics | `https://www.reddit.com/r/ceramics/.rss` | broken | 403 Blocked — Reddit blocks automated access |
 
 ---
