@@ -1920,7 +1920,7 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 
 **Branch:** `feature/reading-section`
 **Depends on:** topic-routing
-**Status:** Complete
+**Status:** Merged (#120)
 **Requires:** ai
 
 ### Goal
