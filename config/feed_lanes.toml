@@ -20,8 +20,9 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."NPR Politics"]
-# Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
-lanes = ["signals"]
+# Back in the reader: article pages stalled only because the email sat in the
+# User-Agent (fix/npr-fetch-timeout); signals unchanged.
+lanes = ["reader", "signals"]
 
 [feeds."PBS NewsHour"]
 lanes = ["reader", "signals"]
@@ -95,7 +96,4 @@ lanes = ["signals"]
 # Reader replacements from the source audit: full text, reader-only (signals unchanged).
 
 [feeds."DL News"]
-lanes = ["reader"]
-
-[feeds."The Art Newspaper"]
 lanes = ["reader"]

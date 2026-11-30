@@ -15,7 +15,7 @@ This is the living registry of all data sources. Update status as feeds are test
 | AP Politics | `https://apnews.com/politics.rss` | broken | 404 Not Found — URL may have changed |
 | ProPublica | `https://www.propublica.org/feeds/propublica/main` | active | Investigative journalism |
 | The Intercept | `https://theintercept.com/feed/` | active | Investigative, national security focus |
-| NPR Politics | `https://feeds.npr.org/1014/rss.xml` | active | Publicly funded, factual |
+| NPR Politics | `https://feeds.npr.org/1014/rss.xml` | active | Publicly funded, factual. Article pages stall on an email-shaped User-Agent; the contact goes in `From` |
 | PBS NewsHour | `https://www.pbs.org/newshour/feeds/rss/politics` | active | Publicly funded |
 | PolitiFact | `https://www.politifact.com/rss/factchecks/` | active | Fact-checking (old `/rss/all/` returns 404) |
 | POLITICO | `https://www.politico.com/rss/politicopicks.xml` | broken | 403 Forbidden — blocks automated access |
@@ -75,7 +75,6 @@ This is the living registry of all data sources. Update status as feeds are test
 | Contemporary Art Daily | `https://contemporaryartdaily.com/feed/` | active | Gallery exhibitions |
 | e-flux | `https://www.e-flux.com/rss/` | broken | 404 Not Found |
 | Artnet News | `https://news.artnet.com/feed/` | active | Art market and culture |
-| The Art Newspaper | `https://www.theartnewspaper.com/rss.xml` | active | Art world news, full text (reader for Artnet News) |
 | r/ceramics | `https://www.reddit.com/r/ceramics/.rss` | broken | 403 Blocked — Reddit blocks automated access |
 
 ---
