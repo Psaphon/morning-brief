@@ -43,7 +43,7 @@ def canned_extraction(
         "details": details,
         "entities": ["Example Corp"],
         "numbers": ["$1.5 million"],
-        "event_date": "2020-01-02",
+        "event_date": None,
         "status": "happened",
         "is_roundup": is_roundup,
     }

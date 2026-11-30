@@ -1,0 +1,62 @@
+"""Freshness gate: drop facts about events that are too old to be news.
+
+An extraction's ``event_date`` is when the event happened, not when the article was
+published, so a months-old announcement re-reported today is recognised as stale.
+Future-dated facts (upcoming hearings, launches) and facts without a date are kept.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+def is_active_story(article: dict[str, Any]) -> bool:
+    """Whether *article* belongs to a story still in the news, whatever its age.
+
+    Facts it accepts are kept regardless of ``event_date``. Always False until the
+    ``story-threads`` feature supplies the story matching.
+    """
+    return False
+
+
+def _parse_event_date(value: Any) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def is_fresh(
+    extraction: dict[str, Any],
+    article: dict[str, Any],
+    *,
+    freshness_days: int,
+    today: date | None = None,
+) -> bool:
+    """True if the fact should be kept.
+
+    Stale means ``event_date`` is more than *freshness_days* days before *today* (UTC
+    today by default). A missing or unparseable date, a future date, or an article the
+    ``is_active_story`` hook accepts is kept.
+    """
+    event = _parse_event_date(extraction.get("event_date"))
+    if event is None:
+        return True
+    today = today or datetime.now(timezone.utc).date()
+    if event >= today - timedelta(days=freshness_days):
+        return True
+    if is_active_story(article):
+        return True
+    logger.info(
+        "Dropping stale fact (event %s, more than %d days old): %s",
+        event.isoformat(),
+        freshness_days,
+        article.get("title", "")[:60],
+    )
+    return False
