@@ -1757,7 +1757,7 @@ Every extracted claim records who said it and who it's about, and every named pe
 
 **Branch:** `feature/validator-rules-v2`
 **Depends on:** none
-**Status:** Not Started
+**Status:** In Progress
 **Requires:** ai
 
 ### Goal
