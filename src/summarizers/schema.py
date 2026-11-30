@@ -103,6 +103,26 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
 
 
+# Page-chrome counts a site prints around an article ("66 images, 0 videos", "1,200 words",
+# "word count"). They describe the page, never the events it reports.
+_PAGE_CHROME_RE = re.compile(
+    r"\b\d[\d,]*\s+(?:images?|photos?|pictures?|videos?|words?|slides?)\b|\bword count\b",
+    re.IGNORECASE,
+)
+
+
+def is_page_chrome(text: str) -> bool:
+    """True if *text* states an image, video or word count of the page itself."""
+    return bool(_PAGE_CHROME_RE.search(text))
+
+
+def _drop_page_chrome(text: str) -> str:
+    """*text* without page-chrome sentences."""
+    return " ".join(
+        s for s in _SENTENCE_SPLIT_RE.split(" ".join(text.split())) if not is_page_chrome(s)
+    )
+
+
 class ExtractionError(ValueError):
     """The model's reply is not a valid extraction."""
 
@@ -253,14 +273,21 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         except ValueError as e:
             raise ExtractionError(f"event_date is not a real date: {event_date}") from e
 
-    details = [trim_words(d, DETAIL_MAX_WORDS, max_sentences=1) for d in data["details"]]
+    what = _drop_page_chrome(what)
+    if not what:
+        raise ExtractionError("what_happened only states page metadata")
+    details = [
+        trim_words(_drop_page_chrome(d), DETAIL_MAX_WORDS, max_sentences=1) for d in data["details"]
+    ]
     details = [d for d in details if d][:MAX_DETAILS]
+    entities = [e for e in data["entities"] if not is_page_chrome(e)]
+    numbers = [n for n in data["numbers"] if not is_page_chrome(n)]
 
     return {
         "what_happened": trim_words(what, max_words),
         "details": details,
-        "entities": data["entities"],
-        "numbers": data["numbers"],
+        "entities": entities,
+        "numbers": numbers,
         "event_date": event_date,
         "status": data["status"],
         "is_roundup": data["is_roundup"],

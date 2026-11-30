@@ -22,6 +22,7 @@ from ..http import make_client
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
+from ..validators.rules import validate_filler
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
@@ -95,7 +96,8 @@ Rules:
 - details: up to 4 more facts from the article (figures, who, when, what's next), each one \
 sentence, no repeats of what_happened, facts only.
 - Never state facts about the article itself (its source, site, category, publish date, \
-author byline, score or points). Only facts about the events it reports. If there are no more \
+author byline, score or points) or its page chrome (image, photo, video or word counts, \
+"66 images, 0 videos"). Only facts about the events it reports. If there are no more \
 facts, return fewer details or none.
 - event_date: the date of the event as YYYY-MM-DD, or null if the article gives none. \
 Resolve relative dates ("yesterday", "next Friday") against the published date.
@@ -666,6 +668,14 @@ def _apply_attribution(text: str, cited: list[dict], validator: ValidatorRun) ->
     return text if validator.mode == "warn" else result.text
 
 
+def _apply_filler(text: str, cited_sources: list[str], validator: ValidatorRun) -> str:
+    """*text* without meta, truncated, cross-source and page-chrome sentences (warn: kept)."""
+    result = validate_filler(text, cited_sources)
+    for item in result.dropped:
+        logger.info("Filler check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
+
+
 def validate_briefing(
     rendered: str,
     segment_map_json: str | None,
@@ -699,6 +709,8 @@ def validate_briefing(
         text = validator.apply(seg["text"], source, f"briefing segment {seg['topic']!r}")
         if text:
             text = _apply_attribution(text, [by_id[i] for i in cited if i in by_id], validator)
+        if text:
+            text = _apply_filler(text, [sources[i] for i in cited], validator)
         if text:
             kept.append({**seg, "text": text})
     if not kept:

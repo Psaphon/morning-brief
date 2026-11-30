@@ -11,6 +11,7 @@ import trafilatura
 from ..config import audit_min_words
 from ..fetchers.rss import RawArticle, html_to_text
 from ..http import make_client
+from ..summarizers.schema import is_page_chrome
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ async def extract_single(
             return None
         return _article_to_dict(article, full_text)
 
-    extracted = trafilatura.extract(response.text)
+    extracted = _strip_page_chrome(trafilatura.extract(response.text))
     if not extracted:
         # Fall back to RSS summary
         extracted = article.summary
@@ -61,6 +62,13 @@ async def extract_single(
         return None
 
     return _article_to_dict(article, extracted)
+
+
+def _strip_page_chrome(text: str | None) -> str | None:
+    """*text* without lines that only report the page's image, video or word counts."""
+    if not text:
+        return text
+    return "\n".join(line for line in text.splitlines() if not is_page_chrome(line)) or None
 
 
 def _article_to_dict(article: RawArticle, full_text: str) -> dict:

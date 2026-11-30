@@ -232,6 +232,38 @@ def bakeoff(model: str, date: str) -> None:
     click.echo(f"Wrote {write_report(report, Path('data'))}")
 
 
+@cli.command()
+@click.argument("fixture", type=click.Path(exists=True, dir_okay=False))
+def validate(fixture: str) -> None:
+    """Run the filler rules over a fixture file and check which sentences are dropped.
+
+    The fixture lists cited extractions and paragraphs of sentences, each marked with the
+    rule expected to drop it (``flag``) or null for a control. Exits 1 on any mismatch.
+    """
+    import json
+    from pathlib import Path
+
+    from .validators.rules import validate_filler
+
+    data = json.loads(Path(fixture).read_text(encoding="utf-8"))
+    extractions = data.get("extractions", {})
+    mismatches = 0
+    for paragraph in data["paragraphs"]:
+        sentences = paragraph["sentences"]
+        cited = [extractions[i] for i in paragraph.get("cited", [])]
+        result = validate_filler(" ".join(s["text"] for s in sentences), cited)
+        dropped = {d.sentence: d.reason for d in result.dropped}
+        for item in sentences:
+            actual = dropped.get(item["text"])
+            expected = item.get("flag")
+            status = "ok" if actual == expected else "MISMATCH"
+            mismatches += status != "ok"
+            click.echo(f"{status}: {'drop(' + actual + ')' if actual else 'keep'} {item['text']}")
+    if mismatches:
+        click.echo(f"{mismatches} sentence(s) did not match their flag", err=True)
+        sys.exit(1)
+
+
 @cli.group()
 def filings() -> None:
     """Filings lane: SEC EDGAR 8-K filings."""
