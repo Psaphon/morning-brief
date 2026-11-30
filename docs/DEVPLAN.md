@@ -1823,7 +1823,7 @@ An article's section comes from what it's about, not the feed it arrived on.
 
 **Branch:** `feature/freshness-gate`
 **Depends on:** none
-**Status:** In Progress
+**Status:** Merged (#118)
 **Requires:** ai
 
 ### Goal
