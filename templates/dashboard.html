@@ -434,6 +434,21 @@
     </div>
     {% endfor %}
 
+    {% if reading %}
+    <div class="section reading">
+        <h2>Reading</h2>
+        <ul class="reading-list">
+            {% for item in reading %}
+            <li class="reading-item">
+                <h3>{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
+                <div class="source">{{ item.domain }}</div>
+                {% if item.why %}<div class="why">{{ item.why }}</div>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
     {% if health_checks %}
     <div class="section">
         <h2>Service Health</h2>

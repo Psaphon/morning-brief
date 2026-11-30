@@ -139,6 +139,7 @@ class Config:
     banned_overlay: Path | None = None
     reader_max_per_category: int = 15
     reader_max_total: int = 120
+    reading_count: int = 6
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -270,6 +271,7 @@ def load_config() -> Config:
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,
         reader_max_per_category=int(os.environ.get("READER_MAX_PER_CATEGORY", "15")),
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),
+        reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],

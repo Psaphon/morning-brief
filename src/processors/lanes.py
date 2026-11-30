@@ -3,6 +3,8 @@
 * ``reader``  — the briefing and the dashboard.
 * ``signals`` — the per-ticker signals.
 * ``rnd``     — stored in the DB only; never shown in the briefing or on the page.
+* ``reading`` — the Reading section only; a feed in this lane is kept out of the news
+  sections (see ``src/processors/reading.py``).
 
 Lanes are per feed (keyed by the feed's ``source`` name), declared in
 ``config/feed_lanes.toml``. A per-host overlay file (``$MORNING_BRIEF_FEEDS_OVERLAY``)
@@ -22,7 +24,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-VALID_LANES = frozenset({"reader", "signals", "rnd"})
+VALID_LANES = frozenset({"reader", "signals", "rnd", "reading"})
 BUILTIN_DEFAULT = frozenset({"reader", "signals"})
 VALID_KINDS = frozenset({"article", "post", "newsletter"})
 DEFAULT_KIND = "article"
@@ -234,14 +236,25 @@ class ReaderLaneDB:
 
     def get_todays_articles(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         articles = filter_lane(self._db.get_todays_articles(*args, **kwargs), "reader", self._lanes)
+        articles = [
+            a for a in articles if "reading" not in self._lanes.lanes_for(a.get("source", ""))
+        ]
         return self.route(articles)
 
-    def route(self, articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Apply content-based sections (no-op without a section list)."""
-        if self._sections is None:
+    def route(
+        self, articles: list[dict[str, Any]], include_reading: bool = False
+    ) -> list[dict[str, Any]]:
+        """Apply content-based sections (no-op without a section list).
+
+        Articles routed to the Reading section belong to the Reading list, not the news
+        sections, so they are dropped unless *include_reading* is set.
+        """
+        if self._sections is not None:
+            found = self._db.get_extraction_sections([a["id"] for a in articles if "id" in a])
+            articles = route_articles(articles, found, self._sections)
+        if include_reading:
             return articles
-        found = self._db.get_extraction_sections([a["id"] for a in articles if "id" in a])
-        return route_articles(articles, found, self._sections)
+        return [a for a in articles if a.get("category") != "Reading"]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._db, name)

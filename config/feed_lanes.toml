@@ -1,6 +1,7 @@
 # Feed lanes: where each feed's articles are used. Keyed by the feed name in
 # docs/FEEDS.md. Valid lanes: reader (briefing + page), signals (per-ticker signals),
-# rnd (stored only; never shown). Every active feed is listed so this file is auditable;
+# rnd (stored only; never shown), reading (the Reading list only; kept out of the news
+# sections). Every active feed is listed so this file is auditable;
 # tests/test_feed_lanes.py fails if a feed is missing. Per-host overrides: see
 # interests.example.toml (MORNING_BRIEF_FEEDS_OVERLAY).
 #
@@ -55,13 +56,13 @@ lanes = ["reader", "signals"]
 lanes = ["reader", "signals"]
 
 [feeds."Hacker News (100+ pts)"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."The New Stack"]
 lanes = ["reader", "signals"]
 
 [feeds."Import AI"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."ArXiv CS.AI"]
 lanes = ["rnd"]
