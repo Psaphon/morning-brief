@@ -144,8 +144,12 @@ class EdgarClient:
         self._sleep = sleep
         self._jitter = jitter
         self._limiter = RateLimiter(max_rps, clock=clock, sleep=sleep)
+        # SEC's fair-access policy asks for the contact address in the User-Agent itself.
         self._http = make_client(
-            contact_email=contact_email, contact_url="", timeout=REQUEST_TIMEOUT_S
+            contact_email=contact_email,
+            contact_url="",
+            email_in_user_agent=True,
+            timeout=REQUEST_TIMEOUT_S,
         )
 
     async def __aenter__(self) -> EdgarClient:
