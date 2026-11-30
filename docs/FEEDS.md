@@ -15,7 +15,7 @@ This is the living registry of all data sources. Update status as feeds are test
 | AP Politics | `https://apnews.com/politics.rss` | broken | 404 Not Found — URL may have changed |
 | ProPublica | `https://www.propublica.org/feeds/propublica/main` | active | Investigative journalism |
 | The Intercept | `https://theintercept.com/feed/` | active | Investigative, national security focus |
-| NPR Politics | `https://feeds.npr.org/1014/rss.xml` | active | Publicly funded, factual |
+| NPR Politics | `https://feeds.npr.org/1014/rss.xml` | active | Publicly funded, factual. Article pages stall on an email-shaped User-Agent; the contact goes in `From` |
 | PBS NewsHour | `https://www.pbs.org/newshour/feeds/rss/politics` | active | Publicly funded |
 | PolitiFact | `https://www.politifact.com/rss/factchecks/` | active | Fact-checking (old `/rss/all/` returns 404) |
 | POLITICO | `https://www.politico.com/rss/politicopicks.xml` | broken | 403 Forbidden — blocks automated access |
