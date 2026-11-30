@@ -1,6 +1,6 @@
 # Development Plan: Morning Brief
 
-**Status:** In Progress
+**Status:** Complete
 **Created:** 2026-03-28
 **Updated:** 2026-04-07
 
@@ -1920,7 +1920,7 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 
 **Branch:** `feature/reading-section`
 **Depends on:** topic-routing
-**Status:** Not Started
+**Status:** Merged (#120)
 **Requires:** ai
 
 ### Goal

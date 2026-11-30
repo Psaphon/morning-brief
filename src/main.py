@@ -38,6 +38,7 @@ from .processors.lanes import (
     load_sections,
 )
 from .processors.posts import group_posts
+from .processors.reading import build_pool, build_reading
 from .publishers.html import render_dashboard
 from .publishers.terminal import render_terminal
 from .summarizers.claude_writer import WriterRun
@@ -167,6 +168,28 @@ def _emit_signals(config, db, todays: list[dict], lanes, ticker_map, timer: Stag
     else:
         logger.debug("Signal emission disabled (set SIGNALS_ENABLED=true to enable)")
     timer.lap("signals")
+
+
+async def _build_reading(config, reader_db, todays: list[dict], lanes, interests) -> list[dict]:
+    """The Reading list (optional, non-fatal): [] on any failure or when disabled."""
+    if config.reading_count <= 0:
+        return []
+    try:
+        reader = reader_db.route(filter_lane(todays, "reader", lanes), include_reading=True)
+        reading_lane = filter_lane(todays, "reading", lanes)
+        extra = reader_db.get_extraction_details([a["id"] for a in reading_lane + reader])
+        pool = build_pool(
+            [{**a, "details": extra.get(a["id"], [])} for a in reader],
+            [{**a, "details": extra.get(a["id"], [])} for a in reading_lane],
+            interests,
+        )
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        items = await build_reading(pool, interests, today, config.ollama, config.reading_count)
+        logger.info("Reading: %d items from a pool of %d", len(items), len(pool))
+        return items
+    except Exception:
+        logger.exception("Reading section failed; page renders without it")
+        return []
 
 
 async def run_pipeline() -> None:
@@ -340,7 +363,13 @@ async def run_pipeline() -> None:
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
         try:
-            candidates = filter_lane(db.get_unsummarized_articles(), "reader", lanes)
+            unsummarized_all = db.get_unsummarized_articles()
+            candidates = filter_lane(unsummarized_all, "reader", lanes)
+            # Reading-lane feeds are extracted too: the Reading list needs their notes.
+            have = {a["id"] for a in candidates}
+            candidates += [
+                a for a in filter_lane(unsummarized_all, "reading", lanes) if a["id"] not in have
+            ]
             # Dedupe before selecting so duplicates never use an LLM call and the
             # freed slot is refilled from the category's next article.
             interests = load_interests()
@@ -455,7 +484,9 @@ async def run_pipeline() -> None:
 
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
-        all_articles = reader_db.route(filter_lane(db.get_todays_articles(), "reader", lanes))
+        todays_all = db.get_todays_articles()
+        all_articles = reader_db.get_todays_articles()
+        reading_items = await _build_reading(config, reader_db, todays_all, lanes, interests)
         market = db.get_latest_market_data()
         health = db.get_latest_health_checks()
         daily_art = db.get_todays_artwork()
@@ -470,6 +501,7 @@ async def run_pipeline() -> None:
             briefing=briefing,
             briefing_segments=briefing_segments,
             interests=interests,
+            reading=reading_items,
             output_path=output_path,
             hmac_key=config.dashboard_hmac_key,
             brief_id=today_brief_id,
