@@ -1145,7 +1145,7 @@ Measure, per feed, how much real article text comes through, so paywalled and tr
   It also writes the same data to `data/source-audit-<date>.json`.
 - [ ] Fixture: a synthetic feed whose items are 40-word teasers plus a marker gets `paywalled`. A full-text feed gets `ok`. A feed returning HTTP errors gets `failing`.
 - [ ] Read-only: the DB row count and the signals output are unchanged by an audit run.
-- [ ] [HUMAN] The PM runs it over 7 days on hub and posts the table in a PR comment with proposed replacements for every non-`ok` reader feed (free, full-text, journalist-direct first).
+- [x] [HUMAN] The PM runs it over 7 days on hub and posts the table in a PR comment with proposed replacements for every non-`ok` reader feed (free, full-text, journalist-direct first). Done 2026-11-30: the 7-day table and replacement proposals are held privately (they cover host-only feeds); generic reader-feed fixes landed in this PR.
 - [ ] All tests pass
 - [ ] Lint clean
 
