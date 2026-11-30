@@ -77,6 +77,7 @@ class Claim:
     speaker: str = ""
     subject: str = ""
     kind: str = "stated"
+    neutral: str = ""
 
 
 def people_from(items: Iterable[Mapping] | None) -> list[Person]:
@@ -101,6 +102,7 @@ def claims_from(items: Iterable[Mapping] | None) -> list[Claim]:
                 speaker=str(item.get("speaker") or "").strip(),
                 subject=str(item.get("subject") or "").strip(),
                 kind=str(item.get("kind") or "stated"),
+                neutral=str(item.get("neutral") or "").strip(),
             )
         )
     return out

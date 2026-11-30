@@ -37,6 +37,11 @@ MAX_CLAIMS = 6
 CLAIM_KINDS = ("stated", "quoted", "reported")
 ATTRIBUTED_KINDS = ("quoted", "reported")
 
+# Tone: a claim whose source sentence is loaded or evaluative is marked "evaluative" and
+# carries a ``neutral`` rewrite that states the concrete action. Writers use ``neutral``
+# in place of the source wording; the original stays in ``text`` as the quotable words.
+TONES = ("neutral", "evaluative")
+
 # The closed list of reader sections an extraction may name (config/sections.toml).
 # Kept here so the request schema needs no file read; tests/test_topic_routing.py checks
 # it matches the file.
@@ -82,8 +87,10 @@ EXTRACTION_SCHEMA: dict = {
                     "kind": {"type": "string", "enum": list(CLAIM_KINDS)},
                     "speaker": {"type": "string"},
                     "subject": {"type": "string"},
+                    "tone": {"type": "string", "enum": list(TONES)},
+                    "neutral": {"type": "string"},
                 },
-                "required": ["text", "kind", "speaker", "subject"],
+                "required": ["text", "kind", "speaker", "subject", "tone", "neutral"],
             },
         },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
@@ -210,12 +217,20 @@ def _clean_claims(value: Any) -> list[dict[str, str]]:
         if not all(isinstance(v, str) for v in fields.values()):
             raise ExtractionError("claim text, kind, speaker and subject must be strings")
         fields = {k: " ".join(v.split()) for k, v in fields.items()}
+        tone, neutral = item.get("tone") or "neutral", item.get("neutral") or ""
+        if tone not in TONES or not isinstance(neutral, str):
+            raise ExtractionError(f"claim tone must be one of {', '.join(TONES)}")
+        neutral = " ".join(neutral.split())
+        if tone == "evaluative" and not neutral:
+            raise ExtractionError("an evaluative claim needs a neutral rewrite")
         if not fields["text"]:
             raise ExtractionError("each claim needs text")
         if fields["kind"] not in CLAIM_KINDS:
             raise ExtractionError(f"claim kind must be one of {', '.join(CLAIM_KINDS)}")
         if fields["kind"] in ATTRIBUTED_KINDS and not fields["speaker"]:
             raise ExtractionError(f"a {fields['kind']} claim needs a speaker")
+        if tone == "evaluative":
+            fields.update(tone=tone, neutral=neutral)
         claims.append(fields)
     return claims[:MAX_CLAIMS]
 
@@ -247,9 +262,9 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     Each ``details`` item is trimmed to one sentence of at most ``DETAIL_MAX_WORDS``
     words; items left empty are dropped and at most ``MAX_DETAILS`` are kept.
 
-    ``people`` (``{name, role}``) and ``claims`` (``{text, kind, speaker, subject}``) are
-    optional and default to ``[]``; a ``quoted`` or ``reported`` claim without a
-    ``speaker`` is invalid.
+    ``people`` (``{name, role}``) and ``claims`` (``{text, kind, speaker, subject}``, plus
+    ``tone`` and ``neutral`` when the source sentence is evaluative) are optional and
+    default to ``[]``; a ``quoted`` or ``reported`` claim without a ``speaker`` is invalid.
 
     ``section`` is the id of a reader section (``SECTION_IDS``); a missing or unknown
     value becomes ``None`` (the feed's own section is used) and never raises.
