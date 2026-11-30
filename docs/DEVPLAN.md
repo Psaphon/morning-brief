@@ -1719,7 +1719,7 @@ Emit non-earnings 8-K events (agreements, acquisitions, executive changes, stand
 
 **Branch:** `feature/attribution-and-roles`
 **Depends on:** none
-**Status:** Not Started
+**Status:** In Progress
 **Requires:** both
 
 ### Goal
