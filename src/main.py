@@ -28,6 +28,7 @@ from .http import make_client
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
+from .processors.freshness import is_fresh
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
     ReaderLaneDB,
@@ -406,6 +407,14 @@ async def run_pipeline() -> None:
                                 if d
                             ]
                             extraction = {**extraction, "what_happened": kept, "details": details}
+                        if not is_fresh(
+                            extraction,
+                            by_id[result.article_id],
+                            freshness_days=config.freshness_days,
+                        ):
+                            # Same flag as a failed extraction: out of the briefing, not retried.
+                            db.mark_extraction_failed(result.article_id)
+                            continue
                         db.save_extraction(result.article_id, extraction, result.model)
                         saved += 1
                     elif result.extraction_failed:

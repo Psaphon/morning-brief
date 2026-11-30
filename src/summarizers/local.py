@@ -99,8 +99,9 @@ sentence, no repeats of what_happened, facts only.
 author byline, score or points) or its page chrome (image, photo, video or word counts, \
 "66 images, 0 videos"). Only facts about the events it reports. If there are no more \
 facts, return fewer details or none.
-- event_date: the date of the event as YYYY-MM-DD, or null if the article gives none. \
-Resolve relative dates ("yesterday", "next Friday") against the published date.
+- event_date: the date the event happened (or will happen) as YYYY-MM-DD, not the date the \
+article was published, or null if the article gives none. Resolve relative dates \
+("yesterday", "next Friday") against the published date.
 - people: every person named in what_happened, details or claims, as {{name, role}}. Take the \
 role (job, title or relationship, e.g. "Senate minority leader") from the article; use "" if \
 the article gives none. Never guess a role.
