@@ -2084,7 +2084,7 @@ An article whose page didn't fetch, or came back as little more than its feed te
   - Test: a fixture run with one teaser-only article produces no sentence citing it.
   - Test: a stub Claude client records that the teaser was never in its input.
 - [ ] **Headline list:** teaser-only articles render in an "Also in the headlines" list at the end of their section, showing title, source and link only, with no generated text. Turned off by a config flag (the test covers both settings).
-- [ ] **Run report:** each run writes `data/run-report-YYYY-MM-DD.json` (UTC date; no run report existed before this feature) with, per feed, `fetched` and `teaser_only` counts, so a feed that persistently fails to fetch shows up without a manual audit. Same `data/` folder and JSON style as `audit-sources`' output. The test runs the pipeline on fixtures and reads the file.
+- [ ] **One report:** `audit-sources` gains a per-feed `Teaser%` column (share of the window's stored articles marked `teaser_only`) in its table and its `data/source-audit-*.json`, so a feed that persistently fails to fetch shows up in the existing audit without a second report. The test runs `audit-sources` against a fixture database and reads both outputs.
 - [ ] `signals-golden-test` passes unchanged
 - [ ] All tests pass
 - [ ] Lint clean
@@ -2096,7 +2096,7 @@ An article whose page didn't fetch, or came back as little more than its feed te
 | `src/processors/extractor.py`, `src/main.py`, `src/db.py` | Modify | record fetch outcome and body length; reuse the existing `extraction_failed` column and add `teaser_only` beside it |
 | `src/processors/freshness.py` (the pre-writing gate from `freshness-gate`) | Modify | `teaser_only` filter before writing, beside the freshness filter |
 | `templates/dashboard.html`, `src/publishers/html.py` | Modify | "Also in the headlines" list |
-| `src/publishers/run_report.py` | Create | per-feed counts written to `data/run-report-YYYY-MM-DD.json`, called at the end of `src/main.py` |
+| `src/processors/source_audit.py`, `src/cli.py` | Modify | `Teaser%` column from the stored `teaser_only` flags |
 | `tests/test_teaser_gate.py` | Create | criteria above |
 
 ### Key Decisions
