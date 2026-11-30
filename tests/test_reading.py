@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from src.config import OllamaConfig
 from src.db import Database
@@ -150,7 +151,12 @@ def test_build_reading_item_format_and_model_failure(monkeypatch):
     assert len(items) == 4
     for item in items:
         assert set(item) == {"title", "domain", "why", "url"}
-        assert item["url"].startswith("https://") and item["domain"].endswith("example.com")
+        # Exact host comparison: a suffix check on a URL reads as incomplete URL
+        # sanitization to CodeQL (high), even in a test.
+        parts = urlsplit(item["url"])
+        assert parts.scheme == "https"
+        assert parts.hostname == item["domain"]
+        assert item["domain"].split(".", 1)[1] == "example.com"
 
 
 def test_committed_lanes_mark_hn_and_newsletter_reading():
