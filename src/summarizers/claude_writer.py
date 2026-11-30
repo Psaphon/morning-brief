@@ -22,6 +22,7 @@ import httpx
 from ..config import WriterConfig
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
+from ..validators.rules import check_chunk_filler
 from .local import _briefing_text
 
 logger = logging.getLogger(__name__)
@@ -336,6 +337,8 @@ def _chunk_failure(
             [p for a in cited for p in a.get("people") or ()],
             [c for a in cited for c in a.get("claims") or ()],
         )
+    if reason is None:
+        reason = check_chunk_filler(body, [sources[i] for i in ids if isinstance(i, int)])
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])
         return None

@@ -1,0 +1,113 @@
+{
+  "note": "Synthetic. 'flag' is the rule expected to drop the sentence; null marks a control that must be kept.",
+  "extractions": {
+    "1": "Harbor Freight Inc. will close its Dayton plant on 12 March. The plant employs 410 people.",
+    "2": "The county board approved a budget of 37 million dollars on 8 March."
+  },
+  "paragraphs": [
+    {
+      "cited": [
+        "1"
+      ],
+      "sentences": [
+        {
+          "text": "Harbor Freight Inc. will close its Dayton plant on 12 March.",
+          "flag": null
+        },
+        {
+          "text": "Other coverage looked at the plant's history.",
+          "flag": "meta"
+        },
+        {
+          "text": "The plant employs 410 people, most of them in the U.S.",
+          "flag": null
+        },
+        {
+          "text": "A review noted that the closing follows a long decline.",
+          "flag": "meta"
+        },
+        {
+          "text": "In other news, the county met.",
+          "flag": "meta"
+        },
+        {
+          "text": "The board has two matters in view.",
+          "flag": "meta"
+        }
+      ]
+    },
+    {
+      "cited": [
+        "1",
+        "2"
+      ],
+      "sentences": [
+        {
+          "text": "The county board approved a budget of 37 million dollars on 8 March.",
+          "flag": null
+        },
+        {
+          "text": "That came four days before the plant closing on 12 March.",
+          "flag": "arithmetic"
+        },
+        {
+          "text": "The budget is large compared with 52 jobs lost.",
+          "flag": "arithmetic"
+        },
+        {
+          "text": "The plant closes on 12 March, with 410 workers affected.",
+          "flag": null
+        }
+      ]
+    },
+    {
+      "cited": [
+        "1"
+      ],
+      "sentences": [
+        {
+          "text": "Workers have been told to expect notices until Nov.",
+          "flag": "truncated"
+        }
+      ]
+    },
+    {
+      "cited": [
+        "1"
+      ],
+      "sentences": [
+        {
+          "text": "The company said the plant will stay open until Nov. 12 for wind-down work.",
+          "flag": null
+        },
+        {
+          "text": "Officials at Acme Inc. Spokespeople declined to comment.",
+          "flag": null
+        },
+        {
+          "text": "Officials said the notices were sent by the end of the month in the U.S.",
+          "flag": null
+        },
+        {
+          "text": "Harbor Freight Inc. confirmed the closing, and the board will vote on the site's reuse at.",
+          "flag": "truncated"
+        }
+      ]
+    },
+    {
+      "cited": [
+        "1"
+      ],
+      "sentences": [
+        {
+          "text": "The page shows 66 images, 0 videos.",
+          "flag": "chrome"
+        },
+        {
+          "text": "The plant employs 410 people.",
+          "flag": null
+        }
+      ]
+    }
+  ]
+}
