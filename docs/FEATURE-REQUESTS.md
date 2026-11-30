@@ -22,3 +22,8 @@ The live backfill (720 earnings 8-Ks, 2016–2026) left `rev_yoy` empty for many
 ## From plan brief-v2 (2026-11-29)
 
 - **Music, video and poetry pairings:** pair the day's theme with music, video or poetry alongside art-of-the-day. Embeds bring in third-party trackers, so these would be link-only at most.
+
+## From plan feed-health (2026-11-30)
+
+- **fetch-probe command:** `morning-brief fetch-probe URL` prints status, protocol, time and bytes for a fixed set of request variants. The NPR diagnosis was done by hand (#125); build this if another feed times out where curl succeeds.
+- **Per-feed fetch options:** an optional `fetch` table per feed (`send_contact`, `user_agent`, `http_version`) from a short fixed list. Not needed after #125's global fix; revisit only if one site needs a setting no other site should get.

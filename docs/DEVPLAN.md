@@ -2145,6 +2145,104 @@ Numbers and dated facts keep their conditions (pending, already paid, estimated,
 - **Drop, don't fix:** the validator drops a qualifier-less sentence rather than trying to repair it. That's cheap, and a missing sentence is better than a misleading one.
 - **Measure the model:** qualifier capture depends on the model's behavior, so it's tracked as a bakeoff score rather than asserted as a pass/fail unit test.
 
+## Feature: audit-quiet-verdict
+
+**Branch:** `feature/audit-quiet-verdict`
+**Depends on:** none
+**Status:** Not Started
+**Requires:** ai
+
+### Goal
+
+Stop `source-audit` from calling a healthy but low-volume feed "failing".
+
+### Acceptance Criteria
+
+- [ ] A feed with zero items in the window, zero fetch errors, and at least one successful feed fetch in the window gets the verdict `quiet`. Its row also shows the date of the newest item ever seen, or `never`.
+- [ ] Any fetch error still yields `failing`, as today. A feed with zero items whose fetches all errored is `failing`, not `quiet`.
+- [ ] Fixtures: a stub feed that answers 200 with no new items gets `quiet`. A stub that answers 500 gets `failing`. Running `morning-brief audit-sources --days 7` against them exits 0 and prints both verdicts.
+- [ ] The JSON output (`data/source-audit-<date>.json`) carries the new verdict and the newest-item date.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/source_audit.py` | Modify | `quiet` verdict, newest-item date |
+| `tests/test_source_audit.py` | Modify | The criteria above |
+
+## Feature: fetch-probe
+
+**Branch:** `feature/fetch-probe`
+**Depends on:** none
+**Status:** Superseded by #125 (2026-11-30): the probe was run in session with these variants plus Accept, Accept-Encoding and redirects. Cause: NPR stalls any request whose User-Agent contains an email address. The table is in the #125 PR body and the private Source Audit artifact. A generic probe command is kept in FEATURE-REQUESTS.
+**Requires:** both
+
+### Goal
+
+Find out why the pipeline's HTTP client times out on some article pages that curl fetches fine.
+
+### Acceptance Criteria
+
+- [ ] `morning-brief fetch-probe URL` fetches the URL once for each variant below, using the pipeline's own client, and prints one row per variant: HTTP status, protocol version, elapsed time, bytes received, and timeout or error.
+  - the pipeline's current headers
+  - current headers without the contact header
+  - a plain User-Agent naming the tool, with no contact header
+  - HTTP/1.1 forced
+  - HTTP/2 enabled
+- [ ] Each variant uses `PROBE_TIMEOUT_SECONDS` (default 30). The command exits 0 when it finishes, even if every variant times out. It exits non-zero only for a bad URL or a bad argument.
+- [ ] Against the local stub server, the recorded requests show each variant's headers and protocol exactly as described.
+- [ ] The probe is read-only: no database writes, and nothing published.
+- [ ] [HUMAN] The PM runs the probe on hub against two NPR article URLs taken from a current NPR feed, and records the table in the Source Audit artifact (private), not in the repo.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/fetchers/probe.py` *(confirm)* | Create | Variants and the table |
+| `src/cli.py` *(confirm)* | Modify | `fetch-probe` command |
+| `tests/test_fetch_probe.py` | Create | Stub server and the criteria above |
+
+## Feature: feed-fetch-options
+
+**Branch:** `feature/feed-fetch-options`
+**Depends on:** fetch-probe
+**Status:** Superseded by #125 (2026-11-30): the fix is global and honest (the contact email moves to the From header for every feed; EDGAR keeps it in the User-Agent per SEC policy), so no per-feed options are needed. NPR Politics is back in the reader since v0.6.1. Kept in FEATURE-REQUESTS in case a future site needs a per-feed setting.
+**Requires:** both
+
+### Goal
+
+Let a single feed use the fetch settings the probe showed working, without changing any other feed.
+
+### Acceptance Criteria
+
+- [ ] Feed config accepts an optional `fetch` table with three keys:
+  - `send_contact` (bool, default true)
+  - `user_agent` (`default` or `plain`)
+  - `http_version` (`default`, `1.1` or `2`)
+- [ ] The settings apply to both the feed fetch and its article page fetches. They work the same in committed config and in the overlay.
+- [ ] Against the stub server, a feed with no `fetch` table sends exactly today's request. A feed with each option set sends the matching headers or protocol.
+- [ ] Unknown keys or values in `fetch` fail config loading with a clear error naming the feed.
+- [ ] [HUMAN] If the probe found a working variant, the PM sets it on the NPR feeds and moves NPR Politics back to the reader lane. The next `audit-sources` run shows NPR as `ok`. If no variant worked, the PM marks this criterion "not applicable" and the open-question default applies.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/config.py` | Modify | `fetch` table, validation |
+| `src/fetchers/` *(confirm)* | Modify | Apply per-feed options |
+| `tests/test_feed_fetch_options.py` | Create | The criteria above |
+
+### Key Decisions
+
+- Options are per feed, not global: one site's quirks shouldn't change how every other site sees the tool.
+- The options are a short fixed list instead of free-form headers, so every request change stays reviewable.
+
 ## Notes: brief-v2 PM review (2026-11-29)
 
 - **Paths mapped** from the plan's proposed `morning_brief/...` layout to the repo's `src/...` modules; new modules sit beside their peers.
