@@ -37,6 +37,22 @@ MAX_CLAIMS = 6
 CLAIM_KINDS = ("stated", "quoted", "reported")
 ATTRIBUTED_KINDS = ("quoted", "reported")
 
+# The closed list of reader sections an extraction may name (config/sections.toml).
+# Kept here so the request schema needs no file read; tests/test_topic_routing.py checks
+# it matches the file.
+SECTION_IDS = (
+    "us-politics",
+    "florida-politics",
+    "world-news",
+    "crypto",
+    "software-dev",
+    "art",
+    "science-space",
+    "sports",
+    "reading",
+    "drop",
+)
+
 EXTRACTION_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -70,6 +86,7 @@ EXTRACTION_SCHEMA: dict = {
                 "required": ["text", "kind", "speaker", "subject"],
             },
         },
+        "section": {"type": "string", "enum": list(SECTION_IDS)},
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
@@ -234,6 +251,9 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     optional and default to ``[]``; a ``quoted`` or ``reported`` claim without a
     ``speaker`` is invalid.
 
+    ``section`` is the id of a reader section (``SECTION_IDS``); a missing or unknown
+    value becomes ``None`` (the feed's own section is used) and never raises.
+
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
 
@@ -291,6 +311,7 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "event_date": event_date,
         "status": data["status"],
         "is_roundup": data["is_roundup"],
+        "section": data.get("section") if data.get("section") in SECTION_IDS else None,
         "people": _clean_people(data.get("people")),
         "claims": _clean_claims(data.get("claims")),
         "ticker_sentiment": _clean_ticker_sentiment(

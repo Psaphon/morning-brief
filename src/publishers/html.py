@@ -31,6 +31,9 @@ CATEGORY_ORDER = [
     "Crypto / Web3 / ReFi",
     "Software Dev / DevOps / AI / ML",
     "Art / Ceramics / Visual",
+    "Science / Space",
+    "Sports",
+    "Reading",
 ]
 
 

@@ -29,7 +29,13 @@ from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
 from .processors.interest import filter_by_feed_minimum, load_interests
-from .processors.lanes import ReaderLaneDB, filter_lane, load_lanes_for_run
+from .processors.lanes import (
+    ReaderLaneDB,
+    Sections,
+    filter_lane,
+    load_lanes_for_run,
+    load_sections,
+)
 from .processors.posts import group_posts
 from .publishers.html import render_dashboard
 from .publishers.terminal import render_terminal
@@ -180,6 +186,12 @@ async def run_pipeline() -> None:
 
         # Feed lanes decide where each feed's articles are used (loaded once per run).
         lanes = load_lanes_for_run(config.feeds_overlay)
+        sections: Sections | None
+        try:
+            sections = load_sections()
+        except (OSError, ValueError):
+            logger.exception("Sections file unusable; articles keep their feed's category")
+            sections = None
 
         # Stage 1: Fetch all data sources in parallel
         logger.info("Stage 1: Fetching data sources...")
@@ -415,7 +427,7 @@ async def run_pipeline() -> None:
         # SUMMARY_WRITER=local (default) is the single local briefing; claude writes
         # per section and falls back to local (see summarizers/writer.py).
         logger.info("Generating daily briefing...")
-        reader_db = ReaderLaneDB(db, lanes)  # briefing reads reader-lane articles only
+        reader_db = ReaderLaneDB(db, lanes, sections)  # briefing reads reader-lane articles only
         writer_run = WriterRun()
         briefing = await write_sections(reader_db, config, validator, writer_run)
         if briefing:
@@ -434,7 +446,7 @@ async def run_pipeline() -> None:
 
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
-        all_articles = filter_lane(db.get_todays_articles(), "reader", lanes)
+        all_articles = reader_db.route(filter_lane(db.get_todays_articles(), "reader", lanes))
         market = db.get_latest_market_data()
         health = db.get_latest_health_checks()
         daily_art = db.get_todays_artwork()

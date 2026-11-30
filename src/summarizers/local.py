@@ -109,6 +109,10 @@ the article gives none. Never guess a role.
 article asserts it itself). speaker is who said it, exactly as named in the article, and is \
 required for quoted and reported. subject is who or what the statement is about ("" if none). \
 A statement about someone else's actions has that person as subject, not as speaker.
+- section: where a reader would look for this story, by what it is about and not by the \
+source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
+sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
+interest relevance, such as a local crime report).
 - status: "happened", "scheduled" (still to come) or "ongoing".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \

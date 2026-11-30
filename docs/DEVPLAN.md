@@ -1792,7 +1792,7 @@ Drop the new filler forms before render: meta-sentences, truncated sentences, cr
 
 **Branch:** `feature/topic-routing`
 **Depends on:** none
-**Status:** Not Started
+**Status:** Merged (#117)
 **Requires:** ai
 
 ### Goal
