@@ -23,6 +23,7 @@ from ..processors.interest import Interests, filter_by_feed_minimum, interest_sc
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
 from ..validators.rules import validate_filler
+from ..validators.tone import validate_tone
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
@@ -110,6 +111,11 @@ the article gives none. Never guess a role.
 article asserts it itself). speaker is who said it, exactly as named in the article, and is \
 required for quoted and reported. subject is who or what the statement is about ("" if none). \
 A statement about someone else's actions has that person as subject, not as speaker.
+- tone and neutral (on each claim): tone is "evaluative" when the source sentence uses loaded \
+or judgmental wording (for example "X doubled down on <loaded description>"), else "neutral". \
+For an evaluative claim, neutral is the same claim stated as a concrete action with no \
+judgment ("X announced <concrete action>"); use "" when tone is neutral. This applies the \
+same way whoever the subject is. Keep the loaded words only in text, as the source's wording.
 - section: where a reader would look for this story, by what it is about and not by the \
 source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
 sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
@@ -673,6 +679,18 @@ def _apply_attribution(text: str, cited: list[dict], validator: ValidatorRun) ->
     return text if validator.mode == "warn" else result.text
 
 
+def _apply_tone(text: str, section: str | None, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that use a loaded term outside an attributed quote.
+
+    Only the sections in ``config/loaded-terms.toml`` are checked. Warn mode logs and
+    keeps them.
+    """
+    result = validate_tone(text, section, [c for a in cited for c in a.get("claims") or ()])
+    for item in result.dropped:
+        logger.info("Tone check (%s) on briefing sentence: %s", item.reason, item.sentence)
+    return text if validator.mode == "warn" else result.text
+
+
 def _apply_filler(text: str, cited_sources: list[str], validator: ValidatorRun) -> str:
     """*text* without meta, truncated, cross-source and page-chrome sentences (warn: kept)."""
     result = validate_filler(text, cited_sources)
@@ -686,6 +704,7 @@ def validate_briefing(
     segment_map_json: str | None,
     articles: list[dict],
     validator: ValidatorRun | None,
+    section: str | None = None,
 ) -> tuple[str, str | None]:
     """Ground-check a parsed briefing; return ``(rendered, segment_map_json)`` to save.
 
@@ -693,7 +712,8 @@ def validate_briefing(
     cites; a segment citing no known article is checked against the whole briefing
     input. A segment with every sentence dropped is removed, and the rendered text and
     segment map are rebuilt together so they stay consistent. ``rendered == ""`` means
-    nothing survived. With no validator, or mode ``off``, nothing changes.
+    nothing survived. With no validator, or mode ``off``, nothing changes. *section* (a
+    reader section id) turns on the loaded-term check for the sections that list it.
     """
     if validator is None or validator.mode == "off":
         return rendered, segment_map_json
@@ -714,6 +734,8 @@ def validate_briefing(
         text = validator.apply(seg["text"], source, f"briefing segment {seg['topic']!r}")
         if text:
             text = _apply_attribution(text, [by_id[i] for i in cited if i in by_id], validator)
+        if text:
+            text = _apply_tone(text, section, [by_id[i] for i in cited if i in by_id], validator)
         if text:
             text = _apply_filler(text, [sources[i] for i in cited], validator)
         if text:
@@ -923,9 +945,11 @@ async def generate_section_local(
         return None
     rendered, segment_map_json = _parse_briefing_response(raw)
     if segment_map_json is None:  # plain text: no segments to cite
-        rendered = validate_briefing(rendered, None, articles, validator)[0]
+        rendered = validate_briefing(rendered, None, articles, validator, section)[0]
         if not rendered:
             return None
         return [{"topic": section, "text": rendered, "source_article_ids": []}]
-    _, segment_map_json = validate_briefing(rendered, segment_map_json, articles, validator)
+    _, segment_map_json = validate_briefing(
+        rendered, segment_map_json, articles, validator, section
+    )
     return json.loads(segment_map_json) if segment_map_json else None

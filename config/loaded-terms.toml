@@ -1,0 +1,50 @@
+# Loaded terms: evaluative words the writer must not use in its own voice.
+# A sentence that uses one outside an attributed quote is dropped; the same term inside
+# a quote whose speaker is named in the sentence is kept. The list applies equally to
+# every subject. Matching is case-insensitive on whole words (a phrase matches as written).
+# Edits take effect on the next run; no code change is needed.
+
+# Reader section ids (config/sections.toml) the check applies to. "world" is accepted as
+# an alias for "world-news".
+sections = ["us-politics", "world-news"]
+
+terms = [
+  "slammed",
+  "blasted",
+  "lashed out",
+  "doubled down",
+  "ranted",
+  "railed",
+  "tirade",
+  "diatribe",
+  "scathing",
+  "stunning",
+  "shocking",
+  "outrageous",
+  "disastrous",
+  "catastrophic",
+  "embarrassing",
+  "humiliating",
+  "bombshell",
+  "radical",
+  "extremist",
+  "regime",
+  "crackdown",
+  "witch hunt",
+  "sham",
+  "fiasco",
+  "meltdown",
+  "debacle",
+  "brazen",
+  "reckless",
+  "baseless",
+  "unhinged",
+  "so-called",
+  "controversial",
+  "gaffe",
+  "smeared",
+  "gutted",
+  "triumphant",
+  "landmark",
+  "historic",
+]

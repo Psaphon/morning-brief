@@ -1850,7 +1850,7 @@ Months-old announcements stop appearing as news.
 
 **Branch:** `feature/neutral-voice`
 **Depends on:** attribution-and-roles
-**Status:** Not Started
+**Status:** Merged (#119)
 **Requires:** both
 
 ### Goal

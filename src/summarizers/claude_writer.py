@@ -23,6 +23,7 @@ from ..config import WriterConfig
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
 from ..validators.rules import check_chunk_filler
+from ..validators.tone import check_chunk_tone
 from .local import _briefing_text
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,9 @@ no speculation, no filler.
 marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the \
 ids given. Put the marker after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Report what happened in neutral terms, the same way whoever the subject is. Use the \
+neutral wording of a statement when one is given. Loaded or evaluative words appear only \
+inside a direct quote that names its speaker.
 - On the first mention of a person, give their role from the article (for example "Maria \
 Alvarez, the Senate minority leader"). Never name a person whose role the article does not \
 give: leave them out. Use "People" and "Statements" lines when an article has them.
@@ -177,7 +181,9 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
             for c in claims:
                 who = f"{c.speaker} ({c.kind})" if c.speaker else "stated by the article"
                 about = f" [about {c.subject}]" if c.subject else ""
-                lines.append(f"- {who}{about}: {c.text}")
+                # An evaluative claim is given in its neutral wording; the source's loaded
+                # words are not shown to the writer.
+                lines.append(f"- {who}{about}: {c.neutral or c.text}")
         lines.append("")
     return {
         "model": config.model,
@@ -275,6 +281,7 @@ def check_section(
     config: WriterConfig,
     validator: ValidatorRun | None,
     run: WriterRun,
+    section: str | None = None,
 ) -> SectionDraft | None:
     """Validate a reply chunk by chunk; None means the section should fall back.
 
@@ -288,7 +295,9 @@ def check_section(
     kept: list[tuple[str, list[int]]] = []
     dropped = 0
     for body, ids in chunks:
-        reason = _chunk_failure(body, ids, sources, validator, {a["id"]: a for a in articles})
+        reason = _chunk_failure(
+            body, ids, sources, validator, {a["id"]: a for a in articles}, section
+        )
         if reason is None:
             kept.append((body, [i for i in ids if isinstance(i, int)]))
         else:
@@ -317,6 +326,7 @@ def _chunk_failure(
     sources: dict[int, str],
     validator: ValidatorRun | None,
     by_id: dict[int, dict] | None = None,
+    section: str | None = None,
 ) -> str | None:
     if not ids:
         return "uncited"
@@ -336,6 +346,17 @@ def _chunk_failure(
             body,
             [p for a in cited for p in a.get("people") or ()],
             [c for a in cited for c in a.get("claims") or ()],
+        )
+    if reason is None:
+        reason = check_chunk_tone(
+            body,
+            section,
+            [
+                c
+                for i in ids
+                if isinstance(i, int)
+                for c in (by_id or {}).get(i, {}).get("claims") or ()
+            ],
         )
     if reason is None:
         reason = check_chunk_filler(body, [sources[i] for i in ids if isinstance(i, int)])
