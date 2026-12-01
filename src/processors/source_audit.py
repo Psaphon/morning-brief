@@ -47,6 +47,7 @@ class FeedAudit:
     fetch_errors: int
     verdict: str
     teaser_share: float = 0.0  # share of the window's stored articles marked teaser_only
+    newest_item: str = "never"  # date (YYYY-MM-DD) of the newest item ever seen, or "never"
 
 
 def stored_teaser_shares(db_path: Path, days: int) -> dict[str, float]:
@@ -79,6 +80,32 @@ def apply_teaser_shares(audits: list[FeedAudit], shares: dict[str, float]) -> No
         audit.teaser_share = round(shares.get(audit.source, 0.0), 3)
 
 
+def stored_newest_dates(db_path: Path) -> dict[str, str]:
+    """Per source: newest ``published_at`` date (YYYY-MM-DD) stored. Read-only; ``{}`` on error."""
+    if not db_path.exists():
+        return {}
+    try:
+        con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            rows = con.execute(
+                "SELECT source, MAX(published_at) FROM articles "
+                "WHERE published_at IS NOT NULL GROUP BY source"
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        logger.warning("Audit: could not read newest dates from %s: %s", db_path, e)
+        return {}
+    return {source: str(newest)[:10] for source, newest in rows if newest}
+
+
+def apply_newest_dates(audits: list[FeedAudit], dates: dict[str, str]) -> None:
+    """Fold stored newest-item dates into each audit (keeps the later of feed and DB)."""
+    for audit in audits:
+        known = [d for d in (dates.get(audit.source), audit.newest_item) if d and d != "never"]
+        audit.newest_item = max(known) if known else "never"
+
+
 def load_paywall_markers(path: Path = DEFAULT_MARKERS_PATH) -> list[str]:
     """Load lowercase marker phrases, skipping blanks and # comments."""
     if not path.exists():
@@ -102,12 +129,16 @@ def classify(
     min_words: int,
     kind: str = "article",
 ) -> str:
-    """Return ok / ok-post / truncated / paywalled / failing.
+    """Return ok / ok-post / truncated / paywalled / quiet / failing.
+
+    ``quiet``: the feed fetched fine but has no items in the window and no errors.
 
     ``post`` feeds are short by design: unless failing they are ``ok-post``.
     """
-    if feed_failed or items == 0 or errors / items >= FAILING_ERROR_SHARE:
+    if feed_failed or errors and (items == 0 or errors / items >= FAILING_ERROR_SHARE):
         return "failing"
+    if items == 0:
+        return "quiet"
     if kind == "post":
         return "ok-post"
     if paywall_share >= PAYWALLED_SHARE:
@@ -174,13 +205,28 @@ async def audit_feed(
     kind = feed.get("kind", "article")
     cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=days)
 
-    def result(items: int, errors: int, failed: bool, words: list[int], paywalled: int):
+    def result(
+        items: int,
+        errors: int,
+        failed: bool,
+        words: list[int],
+        paywalled: int,
+        newest: str = "never",
+    ):
         median = float(statistics.median(words)) if words else 0.0
         short = sum(1 for w in words if w < min_words) / items if items else 0.0
         pay = paywalled / items if items else 0.0
         verdict = classify(items, errors, failed, median, short, pay, min_words, kind)
         return FeedAudit(
-            source, url, items, median, round(short, 3), round(pay, 3), errors, verdict
+            source,
+            url,
+            items,
+            median,
+            round(short, 3),
+            round(pay, 3),
+            errors,
+            verdict,
+            newest_item=newest,
         )
 
     try:
@@ -195,6 +241,12 @@ async def audit_feed(
         logger.warning("Audit: malformed feed from %s", source)
         return result(0, 1, True, [], 0)
 
+    dated = [
+        datetime.fromtimestamp(calendar.timegm(p), tz=timezone.utc)
+        for e in parsed.entries
+        if (p := e.get("published_parsed") or e.get("updated_parsed"))
+    ]
+    newest = max(dated).strftime("%Y-%m-%d") if dated else "never"
     entries = [e for e in parsed.entries if e.get("link") and _recent(e, cutoff)]
     entries = entries[:MAX_ITEMS_PER_FEED]
     outcomes = await asyncio.gather(*(_audit_item(client, sem, e, kind != "post") for e in entries))
@@ -202,7 +254,7 @@ async def audit_feed(
     words = [w for w, _, _ in outcomes]
     errors = sum(1 for _, _, err in outcomes if err)
     paywalled = sum(1 for _, t, _ in outcomes if any(m in t.lower() for m in markers))
-    return result(len(entries), errors, False, words, paywalled)
+    return result(len(entries), errors, False, words, paywalled, newest)
 
 
 async def audit_feeds(
