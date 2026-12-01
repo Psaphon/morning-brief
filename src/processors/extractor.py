@@ -8,7 +8,7 @@ import logging
 import httpx
 import trafilatura
 
-from ..config import audit_min_words
+from ..config import audit_min_words, min_body_words
 from ..fetchers.rss import RawArticle, html_to_text
 from ..http import make_client
 from ..summarizers.schema import is_page_chrome
@@ -33,7 +33,7 @@ async def extract_single(
     """
     if article.kind == "post":
         text = html_to_text(article.content or article.summary)
-        return _article_to_dict(article, text) if text else None
+        return _article_to_dict(article, text, is_post=True) if text else None
     if (
         article.kind == "newsletter"
         and article.content
@@ -50,7 +50,7 @@ async def extract_single(
         full_text = article.summary
         if not full_text:
             return None
-        return _article_to_dict(article, full_text)
+        return _article_to_dict(article, full_text, fetch_failed=True)
 
     extracted = _strip_page_chrome(trafilatura.extract(response.text))
     if not extracted:
@@ -71,8 +71,15 @@ def _strip_page_chrome(text: str | None) -> str | None:
     return "\n".join(line for line in text.splitlines() if not is_page_chrome(line)) or None
 
 
-def _article_to_dict(article: RawArticle, full_text: str) -> dict:
-    """Convert a RawArticle + extracted text to a dict for db insertion."""
+def _article_to_dict(
+    article: RawArticle, full_text: str, fetch_failed: bool = False, is_post: bool = False
+) -> dict:
+    """Convert a RawArticle + extracted text to a dict for db insertion.
+
+    ``teaser_only`` is set when the page did not fetch or the body is under
+    ``MIN_BODY_WORDS`` words; ``fetch_failed`` is stored in ``extraction_failed``.
+    A ``post`` is short by design and never fetched, so it is never teaser-only.
+    """
     import hashlib
 
     url_hash = hashlib.sha256(article.url.encode()).hexdigest()[:16]
@@ -88,6 +95,8 @@ def _article_to_dict(article: RawArticle, full_text: str) -> dict:
         "published_at": article.published,
         "full_text": full_text,
         "content_hash": content_hash,
+        "teaser_only": not is_post and (fetch_failed or len(full_text.split()) < min_body_words()),
+        "fetch_failed": fetch_failed,
     }
 
 

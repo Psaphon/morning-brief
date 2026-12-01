@@ -186,6 +186,10 @@ class Database:
                 "is_roundup",
             ),
             (
+                "ALTER TABLE articles ADD COLUMN teaser_only INTEGER NOT NULL DEFAULT 0",
+                "teaser_only",
+            ),
+            (
                 "ALTER TABLE daily_briefings ADD COLUMN segment_map TEXT",
                 "daily_briefings.segment_map",
             ),
@@ -279,8 +283,13 @@ class Database:
         published_at: str | None = None,
         full_text: str | None = None,
         content_hash: str | None = None,
+        teaser_only: bool = False,
+        fetch_failed: bool = False,
     ) -> bool:
         """Insert an article. Returns True if inserted, False if duplicate.
+
+        ``fetch_failed`` (the page did not fetch) is recorded in ``extraction_failed``;
+        ``teaser_only`` (fetch failed, or the body is too short to cite) in its own column.
 
         published_at is normalised to ISO-8601 UTC 'Z' before storage. Feeds
         deliver RFC 822 ('Tue, 14 Jul 2026 00:00:00 GMT'), which cannot be
@@ -300,8 +309,9 @@ class Database:
         self.conn.execute(
             """INSERT INTO articles
                (url, url_hash, title, source, category, author,
-                published_at, fetched_at, full_text, content_hash, last_seen_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                published_at, fetched_at, full_text, content_hash, last_seen_at,
+                teaser_only, extraction_failed)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(url_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at""",
             (
                 url,
@@ -315,6 +325,8 @@ class Database:
                 full_text,
                 content_hash,
                 now,
+                int(teaser_only),
+                int(fetch_failed),
             ),
         )
         self.conn.commit()
@@ -488,6 +500,7 @@ class Database:
                FROM articles
                WHERE summary IS NULL
                  AND extraction_failed = 0
+                 AND teaser_only = 0
                  AND duplicate_of IS NULL
                  AND full_text IS NOT NULL
                  AND fetched_at >= ?

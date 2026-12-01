@@ -23,6 +23,17 @@ def is_active_story(article: dict[str, Any]) -> bool:
     return False
 
 
+def exclude_teasers(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """*articles* without the teaser-only ones (page unfetched or body too short to cite).
+
+    The pre-writing gate: section summaries, citations and Reading never see a teaser.
+    """
+    kept = [a for a in articles if not a.get("teaser_only")]
+    if len(kept) < len(articles):
+        logger.info("Excluded %d teaser-only articles from writing", len(articles) - len(kept))
+    return kept
+
+
 def _parse_event_date(value: Any) -> date | None:
     if not isinstance(value, str):
         return None

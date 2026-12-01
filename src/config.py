@@ -134,6 +134,8 @@ class Config:
     signals_dir: Path = Path("data/signals")
     dedupe_window_hours: int = 48
     freshness_days: int = 4
+    min_body_words: int = 150
+    headlines_list: bool = True
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
     banned_overlay: Path | None = None
@@ -187,6 +189,11 @@ def _filings_items() -> tuple[str, ...]:
 def audit_min_words() -> int:
     """AUDIT_MIN_WORDS: words a feed item needs to count as full text (default 150)."""
     return int(os.environ.get("AUDIT_MIN_WORDS", "150"))
+
+
+def min_body_words() -> int:
+    """MIN_BODY_WORDS: words an extracted body needs to be citable (default 150)."""
+    return int(os.environ.get("MIN_BODY_WORDS", "150") or "150")
 
 
 def _validator_mode() -> str:
@@ -266,6 +273,9 @@ def load_config() -> Config:
         signals_dir=Path(os.environ.get("SIGNALS_DIR", "data/signals")),
         dedupe_window_hours=int(os.environ.get("DEDUPE_WINDOW_HOURS", "48")),
         freshness_days=int(os.environ.get("FRESHNESS_DAYS", "4") or "4"),
+        min_body_words=min_body_words(),
+        headlines_list=os.environ.get("HEADLINES_LIST", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,

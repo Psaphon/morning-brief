@@ -1,7 +1,7 @@
 """Per-feed source audit: how much real article text does each feed deliver?
 
-Read-only: fetches feeds and article pages live and never touches the
-database or the signals output.
+Read-only: fetches feeds and article pages live and never touches the signals
+output. The ``Teaser%`` column is read from the stored ``teaser_only`` flags.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import calendar
 import logging
+import sqlite3
 import statistics
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -45,6 +46,37 @@ class FeedAudit:
     paywall_share: float
     fetch_errors: int
     verdict: str
+    teaser_share: float = 0.0  # share of the window's stored articles marked teaser_only
+
+
+def stored_teaser_shares(db_path: Path, days: int) -> dict[str, float]:
+    """Per source: share (0-1) of articles stored in the last *days* days marked teaser-only.
+
+    Opens the database read-only. A missing file or one without the column gives ``{}``.
+    """
+    if not db_path.exists():
+        return {}
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    try:
+        con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            rows = con.execute(
+                "SELECT source, AVG(teaser_only) FROM articles WHERE fetched_at >= ? "
+                "GROUP BY source",
+                (cutoff,),
+            ).fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        logger.warning("Audit: could not read teaser flags from %s: %s", db_path, e)
+        return {}
+    return {source: float(share) for source, share in rows}
+
+
+def apply_teaser_shares(audits: list[FeedAudit], shares: dict[str, float]) -> None:
+    """Set each audit's ``teaser_share`` from per-source shares (sources never stored: 0)."""
+    for audit in audits:
+        audit.teaser_share = round(shares.get(audit.source, 0.0), 3)
 
 
 def load_paywall_markers(path: Path = DEFAULT_MARKERS_PATH) -> list[str]:

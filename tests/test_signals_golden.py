@@ -79,11 +79,14 @@ def _rss(category: str, articles: list[dict]) -> str:
 
 
 def _make_fixture_server(articles: list[dict]) -> ThreadingHTTPServer:
-    """Proxy-style server: serves feeds; article pages 404 so the RSS summary is used."""
+    """Proxy-style server: serves feeds and, per article, a page holding the same text."""
     feeds: dict[str, str] = {}
     for category in dict.fromkeys(a["category"] for a in articles):
         in_cat = [a for a in articles if a["category"] == category]
         feeds[urlparse(_feed_url(category)).path] = _rss(category, in_cat)
+    for a in articles:
+        page = f"<html><body><article><p>{escape(a['text'])}</p></article></body></html>"
+        feeds[urlparse(_article_url(a)).path] = page
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args: object) -> None:
@@ -96,7 +99,8 @@ def _make_fixture_server(articles: list[dict]) -> ThreadingHTTPServer:
                 return
             data = body.encode()
             self.send_response(200)
-            self.send_header("Content-Type", "application/rss+xml")
+            kind = "text/html" if "/a/" in self.path else "application/rss+xml"
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
