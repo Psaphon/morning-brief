@@ -28,7 +28,7 @@ from .http import make_client
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
-from .processors.freshness import is_fresh
+from .processors.freshness import exclude_teasers, is_fresh
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
     ReaderLaneDB,
@@ -175,6 +175,7 @@ async def _build_reading(config, reader_db, todays: list[dict], lanes, interests
     if config.reading_count <= 0:
         return []
     try:
+        todays = exclude_teasers(todays)
         reader = reader_db.route(filter_lane(todays, "reader", lanes), include_reading=True)
         reading_lane = filter_lane(todays, "reading", lanes)
         extra = reader_db.get_extraction_details([a["id"] for a in reading_lane + reader])
@@ -506,6 +507,7 @@ async def run_pipeline() -> None:
             hmac_key=config.dashboard_hmac_key,
             brief_id=today_brief_id,
             contact_email=config.contact_email,
+            show_headlines=config.headlines_list,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 

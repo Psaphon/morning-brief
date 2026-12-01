@@ -2070,7 +2070,7 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 
 **Branch:** `feature/teaser-gate`
 **Depends on:** none
-**Status:** Not Started
+**Status:** Done
 **Requires:** ai
 
 ### Goal

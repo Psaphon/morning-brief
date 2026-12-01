@@ -19,6 +19,7 @@ import httpx
 
 from ..config import OllamaConfig
 from ..http import make_client
+from ..processors.freshness import exclude_teasers
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
@@ -627,13 +628,15 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
 def _briefing_articles(articles: list[dict]) -> list[dict]:
     """Articles that feed the briefing: skips those without a summary, roundups (several
     unrelated stories in one summary) and failed or invalidated extractions.
-    Signals read the raw articles and are unaffected.
+    Teaser-only articles are excluded too. Signals read the raw articles and are unaffected.
     """
-    return [
-        a
-        for a in articles
-        if a.get("summary") and not a.get("is_roundup") and not a.get("extraction_failed")
-    ]
+    return exclude_teasers(
+        [
+            a
+            for a in articles
+            if a.get("summary") and not a.get("is_roundup") and not a.get("extraction_failed")
+        ]
+    )
 
 
 def _briefing_text(article: dict) -> str:
