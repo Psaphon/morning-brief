@@ -128,7 +128,20 @@ def score_local(
         text, ids = draft.text, set(draft.source_article_ids)
     else:  # the section would fall back; still score what survived
         sources = {a["id"]: f"{a.get('title', '')}\n" + _briefing_text(a) for a in articles}
-        kept = [(b, i) for b, i in chunks if _chunk_failure(b, i, sources, validator) is None]
+        kept: list[tuple[str, list[int | str]]] = []
+        previous_dropped = True
+        for b, i in chunks:
+            failed = _chunk_failure(
+                b,
+                i,
+                sources,
+                validator,
+                earlier=[kb for kb, _ in kept],
+                opens_section=previous_dropped,
+            )
+            previous_dropped = failed is not None
+            if not failed:
+                kept.append((b, i))
         text = " ".join(b for b, _ in kept)
         ids = {i for _, cited in kept for i in cited if isinstance(i, int)}
     return Score(

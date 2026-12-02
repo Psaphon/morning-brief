@@ -185,6 +185,7 @@ async def write_sections(
                 run.fallback += 1
                 segments.append(await _local_section(config, section, section_articles, validator))
 
+    _fallback_alert(run)
     rendered = "\n\n".join(s["text"] for s in segments)
     model = writer.model if run.claude else config.ollama.model
     db.save_briefing(today, rendered, model, json.dumps(segments))
@@ -195,6 +196,21 @@ async def write_sections(
         run.fallback,
     )
     return rendered
+
+
+FALLBACK_ALERT_THRESHOLD = 3
+
+
+def _fallback_alert(run: WriterRun) -> None:
+    """Alert once when at least ``FALLBACK_ALERT_THRESHOLD`` sections fell back."""
+    if run.fallback < FALLBACK_ALERT_THRESHOLD:
+        return
+    top = sorted(((n, r) for r, n in run.dropped.items() if n), reverse=True)[:3]
+    reasons = ", ".join(f"{r} {n}" for n, r in top) or "none recorded"
+    run.alerts.append(
+        f"{run.fallback} of {run.sections} sections fell back to the local writer "
+        f"(top drop reasons: {reasons})"
+    )
 
 
 def _cap_reached(db, config: Config, run: WriterRun) -> bool:

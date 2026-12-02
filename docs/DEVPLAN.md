@@ -2282,7 +2282,7 @@ One page section per reader section. An operator overlay category like "US Polit
 
 **Branch:** `feature/fallback-quality-gate`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
@@ -2291,14 +2291,14 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 ### Acceptance Criteria
 
-- [ ] **Truncation:** a sentence that does not end in terminal punctuation before its citation markers is dropped on both writer paths. Fixtures: "noting that he himself had 1,2" and "The Declaration of Independence cited 5,6".
-- [ ] **Dangling opener:** a paragraph whose first sentence opens with a demonstrative referring back ("This format", "These events", "This situation") is dropped when the sentence before it was dropped or there is none.
-- [ ] **Repeats:** within one section, a sentence whose content words overlap ≥ 70% with an earlier sentence is dropped (fixture: the same procurement story told three times).
-- [ ] **Filler:** the banned-filler list gains the summary-sentence patterns "These … highlight/indicate/underscore …", "… will be watching …" and "… a sustained focus on …". Fixtures from the 2026-12-02 edition.
-- [ ] **Banner:** a section written by the local fallback renders a visible "Local draft: not checked by the section writer" note.
-- [ ] **Alert:** when 3 or more sections fall back in one run, the pipeline sends one high-priority notification through the existing notifier, with the count and the main drop reasons.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] **Truncation:** a sentence that does not end in terminal punctuation before its citation markers is dropped on both writer paths. Fixtures: "noting that he himself had 1,2" and "The Declaration of Independence cited 5,6".
+- [x] **Dangling opener:** a paragraph whose first sentence opens with a demonstrative referring back ("This format", "These events", "This situation") is dropped when the sentence before it was dropped or there is none.
+- [x] **Repeats:** within one section, a sentence whose content words overlap ≥ 70% with an earlier sentence is dropped (fixture: the same procurement story told three times).
+- [x] **Filler:** the banned-filler list gains the summary-sentence patterns "These … highlight/indicate/underscore …", "… will be watching …" and "… a sustained focus on …". Fixtures from the 2026-12-02 edition.
+- [x] **Banner:** a section written by the local fallback renders a visible "Local draft: not checked by the section writer" note.
+- [x] **Alert:** when 3 or more sections fall back in one run, the pipeline sends one high-priority notification through the existing notifier, with the count and the main drop reasons.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 

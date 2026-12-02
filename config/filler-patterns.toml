@@ -11,4 +11,8 @@ patterns = [
   '^(?:meanwhile|separately),? (?:other )?(?:coverage|reports?)\b',
   '\bhas (?:two|three|four|five|several) (?:matters|items|stories|developments) in view\b',
   '\b(?:coverage|reporting) (?:also )?(?:looked|looks|focused|touched|turned) (?:at|on|upon)\b',
+  # Summary sentences that interpret instead of report.
+  '^(?:these|this) [\w\s,-]{0,80}?\b(?:highlights?|indicates?|underscores?|reflects?|signals?|suggests?) (?:ongoing|continued|a sustained|a growing|an? (?:increasing|broader|wider))\b',
+  '\b(?:developers|investors|analysts|observers|readers|officials|users) will be watching\b',
+  '\ba sustained focus on\b',
 ]
