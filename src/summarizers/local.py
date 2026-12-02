@@ -19,7 +19,7 @@ import httpx
 
 from ..config import OllamaConfig
 from ..http import make_client
-from ..processors.freshness import exclude_teasers, relative_when
+from ..processors.freshness import exclude_teasers, relative_when, when_grounding
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
@@ -750,7 +750,8 @@ def validate_briefing(
         return rendered, segment_map_json
 
     sources = {
-        a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}" for a in _briefing_articles(articles)
+        a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}\n{when_grounding(a)}"
+        for a in _briefing_articles(articles)
     }
     everything = "\n".join(sources.values())
 

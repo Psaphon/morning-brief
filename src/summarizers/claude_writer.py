@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 
 from ..config import WriterConfig
-from ..processors.freshness import relative_when
+from ..processors.freshness import relative_when, when_grounding
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
 from ..validators.rules import check_chunk_filler
@@ -294,6 +294,7 @@ def grounding_text(article: dict) -> str:
     ungrounded names and sent 5 of 7 sections to the local fallback (2026-12-01/02).
     """
     parts = [article.get("title", ""), article.get("source", ""), _briefing_text(article)]
+    parts.append(when_grounding(article))
     parts.extend(f"{p.name} {p.role}" for p in people_from(article.get("people")))
     for c in claims_from(article.get("claims")):
         parts.extend([c.speaker, c.subject, c.text, c.neutral])

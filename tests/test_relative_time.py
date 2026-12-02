@@ -311,3 +311,20 @@ def test_1103_vote_reported_on_1201_is_dropped_by_the_freshness_gate():
     assert not is_fresh(stale, article, freshness_days=4, today=date(2026, 12, 2))
     # A missing date is still kept (product decision): that is why it is counted.
     assert is_fresh({"event_date": None}, article, freshness_days=4, today=date(2026, 12, 2))
+
+
+def test_grounding_sees_the_when_line_the_writer_was_shown():
+    from src.summarizers.claude_writer import grounding_text
+    from src.validators.grounding import check_chunk
+
+    article = {
+        "id": 1,
+        "title": "Council approves budget",
+        "source": "Example Wire",
+        "summary": "The council approved the budget.",
+        "details": [],
+        "event_date": "2026-11-03",
+        "brief_date": "2026-12-02",
+    }
+    sentence = "The council approved the budget on November 3, 29 days ago."
+    assert check_chunk(sentence, [grounding_text(article)]) is None
