@@ -45,6 +45,7 @@ _TERMINAL_RE = re.compile(r"[.!?][\"'”’)\]]*$")
 _DEMONSTRATIVE_RE = re.compile(r"^(?:this|these|that|those|such)\s+[a-z]", re.IGNORECASE)
 _WORD_RE = re.compile(r"[a-z0-9']+")
 _REPEAT_OVERLAP = 0.7
+_REPEAT_MIN_WORDS = 4
 _STOP_WORDS = frozenset(
     "this that these those such with from have has had been were was will would could should "
     "their there them they than then also into onto over under after before about against "
@@ -138,10 +139,13 @@ def _content_words(sentence: str) -> set[str]:
 def check_repeat(sentence: str, earlier: Iterable[set[str]]) -> bool:
     """True unless *sentence*'s content words overlap ≥ 70% with an earlier kept sentence."""
     words = _content_words(sentence)
-    if not words:
+    # Short sentences ("The vote was 38 to 12.") share their few words with the sentence
+    # they follow; only sentences with enough content words can be judged as repeats.
+    if len(words) < _REPEAT_MIN_WORDS:
         return True
     return not any(
-        prev and len(words & prev) / min(len(words), len(prev)) >= _REPEAT_OVERLAP
+        len(prev) >= _REPEAT_MIN_WORDS
+        and len(words & prev) / min(len(words), len(prev)) >= _REPEAT_OVERLAP
         for prev in earlier
     )
 

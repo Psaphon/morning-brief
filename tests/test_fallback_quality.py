@@ -175,3 +175,10 @@ def test_alert_does_not_fire_at_two_fallbacks():
     run = _run(2)
     _fallback_alert(run)
     assert run.alerts == []
+
+
+def test_short_follow_up_sentence_is_not_a_repeat():
+    from src.validators.rules import _content_words, check_repeat
+
+    earlier = [_content_words("Senators held a closed caucus vote to choose their next leader.")]
+    assert check_repeat("The vote was 38 to 12.", earlier)
