@@ -351,10 +351,15 @@ def render_dashboard(
     if hmac_key and brief_id:
         dashboard_token = compute_brief_token(hmac_key, brief_id)
 
+    cited_sections = build_cited_sections(briefing_segments, articles_by_id)
+    # The header counts the sections the page renders: the brief's, else the categories.
+    section_count = len(cited_sections) if cited_sections else len(categories)
+
     html = template.render(
         date=now.strftime("%A, %B %-d, %Y"),
         generated_at=now.strftime("%Y-%m-%d %H:%M UTC"),
         total_articles=len(articles),
+        section_count=section_count,
         categories=categories,
         market_data=formatted_market,
         health_checks=health_checks,
@@ -365,7 +370,7 @@ def render_dashboard(
             [{k: v for k, v in seg.items() if k != "cited_text"} for seg in briefing_segments or []]
         ),
         articles_by_id_json=_script_json(articles_by_id),
-        cited_sections_json=_script_json(build_cited_sections(briefing_segments, articles_by_id)),
+        cited_sections_json=_script_json(cited_sections),
         dashboard_token=dashboard_token,
         contact_email=contact_email.strip(),
         reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],

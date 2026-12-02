@@ -2254,7 +2254,7 @@ Let a single feed use the fetch settings the probe showed working, without chang
 
 **Branch:** `fix/section-merge`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
@@ -2263,12 +2263,12 @@ One page section per reader section. An operator overlay category like "US Polit
 
 ### Acceptance Criteria
 
-- [ ] The writer groups articles by their routed reader section id (`config/sections.toml`), never by the raw feed category. Fixture: feeds with categories "US Politics" and "US Politics (factual, non-opinion)" produce one "US Politics" section citing both.
-- [ ] Cross-section dedupe: an article (or a `duplicate_of` group) is cited in at most one section, its routed one. Fixture: one article routed to software-dev and also present in crypto's input appears only under software-dev.
-- [ ] The dashboard header counts rendered sections, not article categories.
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] The writer groups articles by their routed reader section id (`config/sections.toml`), never by the raw feed category. Fixture: feeds with categories "US Politics" and "US Politics (factual, non-opinion)" produce one "US Politics" section citing both.
+- [x] Cross-section dedupe: an article (or a `duplicate_of` group) is cited in at most one section, its routed one. Fixture: one article routed to software-dev and also present in crypto's input appears only under software-dev.
+- [x] The dashboard header counts rendered sections, not article categories.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
