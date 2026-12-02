@@ -275,6 +275,21 @@ def split_cited_chunks(text: str) -> list[tuple[str, list[int | str]]]:
     return chunks
 
 
+def grounding_text(article: dict) -> str:
+    """Everything the writer was shown for *article* (see :func:`build_request`).
+
+    The grounding check must see the same facts as the writer: a name or role taken
+    from the People or Statements lines, or the outlet on the Source line, is grounded.
+    Checking only title + ``what_happened`` + ``details`` dropped those chunks as
+    ungrounded names and sent 5 of 7 sections to the local fallback (2026-12-01/02).
+    """
+    parts = [article.get("title", ""), article.get("source", ""), _briefing_text(article)]
+    parts.extend(f"{p.name} {p.role}" for p in people_from(article.get("people")))
+    for c in claims_from(article.get("claims")):
+        parts.extend([c.speaker, c.subject, c.text, c.neutral])
+    return "\n".join(p for p in parts if p)
+
+
 def check_section(
     text: str,
     articles: list[dict],
@@ -287,10 +302,10 @@ def check_section(
 
     A chunk is dropped (and counted under its reason in *run*) when it has no citation,
     cites an id that is not in this section, or fails the grounding check against the
-    union of its cited articles' title, ``what_happened`` and ``details``. The section
+    union of its cited articles' grounding text (see :func:`grounding_text`). The section
     falls back when dropped / total is above ``max_drop_share`` or nothing survives.
     """
-    sources = {a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}" for a in articles}
+    sources = {a["id"]: grounding_text(a) for a in articles}
     chunks = split_cited_chunks(text)
     kept: list[tuple[str, list[int]]] = []
     dropped = 0
