@@ -2341,7 +2341,7 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 **Branch:** `feature/non-news-filter`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
@@ -2350,11 +2350,11 @@ News sections carry news. On 2026-12-02, Art carried a membership-discount ad, U
 
 ### Acceptance Criteria
 
-- [ ] Extraction records `kind`: one of `news`, `promo`, `opinion`, `essay`. `promo` is routed to `drop`. `opinion` and `essay` are left out of the news sections (`us-politics`, `florida-politics`, `world-news`) and kept, labelled, only where `config/sections.toml` allows them.
-- [ ] Routing fixtures: an AI-lab model release routes to `software-dev`, not `crypto`, whatever the feed's category; a membership discount routes to `drop`.
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] Extraction records `kind`: one of `news`, `promo`, `opinion`, `essay`. `promo` is routed to `drop`. `opinion` and `essay` are left out of the news sections (`us-politics`, `florida-politics`, `world-news`) and kept, labelled, only where `config/sections.toml` allows them.
+- [x] Routing fixtures: an AI-lab model release routes to `software-dev`, not `crypto`, whatever the feed's category; a membership discount routes to `drop`.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 

@@ -45,6 +45,11 @@ TONES = ("neutral", "evaluative")
 # The closed list of reader sections an extraction may name (config/sections.toml).
 # Kept here so the request schema needs no file read; tests/test_topic_routing.py checks
 # it matches the file.
+# What an article is: ``news`` (default), ``promo`` (ads, discounts, sponsored or
+# membership offers), ``opinion``, or ``essay`` (history or explainer, no news event).
+KINDS = ("news", "promo", "opinion", "essay")
+DEFAULT_KIND = "news"
+
 SECTION_IDS = (
     "us-politics",
     "florida-politics",
@@ -94,6 +99,7 @@ EXTRACTION_SCHEMA: dict = {
             },
         },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
+        "kind": {"type": "string", "enum": list(KINDS)},
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
@@ -269,6 +275,8 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     ``section`` is the id of a reader section (``SECTION_IDS``); a missing or unknown
     value becomes ``None`` (the feed's own section is used) and never raises.
 
+    ``kind`` is one of ``KINDS``; a missing or invalid value becomes ``news`` and never raises.
+
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
 
@@ -327,6 +335,7 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "status": data["status"],
         "is_roundup": data["is_roundup"],
         "section": data.get("section") if data.get("section") in SECTION_IDS else None,
+        "kind": data.get("kind") if data.get("kind") in KINDS else DEFAULT_KIND,
         "people": _clean_people(data.get("people")),
         "claims": _clean_claims(data.get("claims")),
         "ticker_sentiment": _clean_ticker_sentiment(
