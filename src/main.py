@@ -28,7 +28,7 @@ from .http import make_client
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
-from .processors.freshness import exclude_teasers, is_fresh
+from .processors.freshness import exclude_teasers, is_fresh, lacks_event_date
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
     ReaderLaneDB,
@@ -363,6 +363,7 @@ async def run_pipeline() -> None:
         # Signals are emitted in the finally below, so every path reaches them: extraction
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
+        missing_event_dates: list[int] = []  # facts saved with no parseable event_date
         try:
             unsummarized_all = db.get_unsummarized_articles()
             candidates = filter_lane(unsummarized_all, "reader", lanes)
@@ -445,11 +446,19 @@ async def run_pipeline() -> None:
                             # Same flag as a failed extraction: out of the briefing, not retried.
                             db.mark_extraction_failed(result.article_id)
                             continue
+                        if lacks_event_date(extraction):
+                            missing_event_dates.append(result.article_id)
                         db.save_extraction(result.article_id, extraction, result.model)
                         saved += 1
                     elif result.extraction_failed:
                         db.mark_extraction_failed(result.article_id)
                 logger.info("Saved %d summaries to database", saved)
+                if missing_event_dates:
+                    logger.info(
+                        "Saved %d facts with no parseable event_date (kept): article ids %s",
+                        len(missing_event_dates),
+                        ", ".join(map(str, missing_event_dates)),
+                    )
                 if metrics.total_articles > 0:
                     logger.info(
                         "Summarization timing: %.1fs total, %.1f articles/min (%d/%d succeeded)",
@@ -568,6 +577,7 @@ async def run_pipeline() -> None:
             articles=len(all_articles),
             elapsed_seconds=round(elapsed, 1),
             validator=validator.metadata(),
+            missing_event_date=len(missing_event_dates),
             timing=timing,
             **writer_status,
         )

@@ -16,3 +16,19 @@ patterns = [
   '\b(?:developers|investors|analysts|observers|readers|officials|users) will be watching\b',
   '\ba sustained focus on\b',
 ]
+
+# Stale-tense words: a sentence that cites only articles whose event_date is before the
+# brief date, and contains one of these (whole words or phrases, case-insensitive), is
+# dropped. The article's "today" is not the reader's today.
+[stale_tense]
+words = [
+  "today",
+  "tonight",
+  "tomorrow",
+  "this morning",
+  "is scheduled to",
+  "will meet",
+  "will vote",
+  "will testify",
+  "ahead of",
+]

@@ -2313,7 +2313,7 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 **Branch:** `feature/relative-time-gate`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
@@ -2322,11 +2322,11 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 ### Acceptance Criteria
 
-- [ ] For each fact, the writer input states the event date relative to the brief date ("yesterday, 2026-12-01", "on 2026-11-03"), never the article's own "today".
-- [ ] Validator (both paths): a sentence that uses "today", "tonight", "tomorrow", "will", "is scheduled to" or "ahead of" for a fact whose `event_date` is before the brief date is dropped. Fixture: the 12-01 caucus vote reported on 12-02.
-- [ ] Facts with no `event_date` are counted in run metadata and logged once per run with the article ids. Fixture: an article published 12-01 about the 11-03 vote yields `event_date` 2026-11-03 and is dropped by `freshness-gate`.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] For each fact, the writer input states the event date relative to the brief date ("yesterday, 2026-12-01", "on 2026-11-03"), never the article's own "today".
+- [x] Validator (both paths): a sentence that uses "today", "tonight", "tomorrow", "will", "is scheduled to" or "ahead of" for a fact whose `event_date` is before the brief date is dropped. Fixture: the 12-01 caucus vote reported on 12-02.
+- [x] Facts with no `event_date` are counted in run metadata and logged once per run with the article ids. Fixture: an article published 12-01 about the 11-03 vote yields `event_date` 2026-11-03 and is dropped by `freshness-gate`.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 

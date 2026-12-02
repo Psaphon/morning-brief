@@ -159,7 +159,7 @@ async def write_sections(
     if api_key is None:
         return await generate_daily_briefing(db, config.ollama, validator)
 
-    articles = with_details(db, db.get_todays_articles())
+    articles = with_details(db, db.get_todays_articles(), today)
     sections = _group_by_section(articles)
     if not sections:
         logger.info("No summaries available for daily briefing")
