@@ -23,14 +23,17 @@ name = "World News"
 [[sections]]
 id = "crypto"
 name = "Crypto / Web3 / ReFi"
+allow_opinion = true
 
 [[sections]]
 id = "software-dev"
 name = "Software Dev / DevOps / AI / ML"
+allow_opinion = true
 
 [[sections]]
 id = "art"
 name = "Art / Ceramics / Visual"
+allow_opinion = true
 
 [[sections]]
 id = "science-space"
