@@ -164,9 +164,11 @@ def audit_sources(days: int) -> None:
     from .fetchers.rss import parse_feeds_md
     from .processors.lanes import load_lanes_for_run
     from .processors.source_audit import (
+        apply_newest_dates,
         apply_teaser_shares,
         audit_feeds,
         load_paywall_markers,
+        stored_newest_dates,
         stored_teaser_shares,
         write_report,
     )
@@ -185,16 +187,18 @@ def audit_sources(days: int) -> None:
     audits = asyncio.run(audit_feeds(feeds, days, min_words, markers))
 
     apply_teaser_shares(audits, stored_teaser_shares(config.database_path, days))
+    apply_newest_dates(audits, stored_newest_dates(config.database_path))
 
     click.echo(
         f"{'Feed':<28} {'Items':>5} {'MedWords':>8} {'Short%':>7} "
         f"{'Paywall%':>8} {'Teaser%':>7} {'Errors':>6}  Verdict"
     )
     for a in audits:
+        verdict = f"{a.verdict} (newest: {a.newest_item})" if a.verdict == "quiet" else a.verdict
         click.echo(
             f"{a.source[:28]:<28} {a.items:>5} {a.median_words:>8.0f} "
             f"{a.short_share * 100:>6.0f}% {a.paywall_share * 100:>7.0f}% "
-            f"{a.teaser_share * 100:>6.0f}% {a.fetch_errors:>6}  {a.verdict}"
+            f"{a.teaser_share * 100:>6.0f}% {a.fetch_errors:>6}  {verdict}"
         )
     path = write_report(audits, Path("data"), days, min_words)
     click.echo(f"Wrote {path}")

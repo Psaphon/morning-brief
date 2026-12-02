@@ -2149,7 +2149,7 @@ Numbers and dated facts keep their conditions (pending, already paid, estimated,
 
 **Branch:** `feature/audit-quiet-verdict`
 **Depends on:** none
-**Status:** Not Started
+**Status:** Merged (#131)
 **Requires:** ai
 
 ### Goal
