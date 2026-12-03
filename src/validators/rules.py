@@ -1,10 +1,15 @@
-"""Filler rules: four sentence checks that drop the newer forms of padding.
+"""Filler rules: sentence checks that drop the newer forms of padding.
 
 * ``meta``       — the sentence's subject is the coverage itself ("Other coverage looked at
   ...", "In other news, ..."). Patterns live in ``config/filler-patterns.toml``.
 * ``truncated``  — the last sentence of a paragraph stops at a month or title abbreviation
   or a dangling preposition ("... until Nov."). "U.S." and "Inc." are real endings and
   are kept, as is anything mid-paragraph.
+* ``cutoff``     — a sentence (anywhere in the paragraph) that, minus its ``[[…]]`` markers,
+  does not end in terminal punctuation: it was cut off before its citation.
+* ``dangling``   — a paragraph-initial "This/These/That/Those/Such + noun" sentence with
+  nothing before it, or after a dropped sentence: it refers back to nothing.
+* ``repeat``     — content words overlap ≥ 70% with an earlier kept sentence of the section.
 * ``arithmetic`` — a number or date interval of the sentence appears in none of its cited
   extractions, so it was computed, not reported ("four days before", "compared with 37").
 * ``chrome``     — page-chrome facts (image, video and word counts) in written output.
@@ -33,7 +38,20 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PATTERNS_PATH = Path(__file__).resolve().parents[2] / "config" / "filler-patterns.toml"
 
-REASONS = ("meta", "truncated", "arithmetic", "chrome")
+REASONS = ("meta", "truncated", "arithmetic", "chrome", "cutoff", "dangling", "repeat")
+
+_MARKERS_RE = re.compile(r"(?:\s*\[\[[^\[\]]*\]\])+\s*$")
+_TERMINAL_RE = re.compile(r"[.!?][\"'”’)\]]*$")
+_DEMONSTRATIVE_RE = re.compile(r"^(?:this|these|that|those|such)\s+[a-z]", re.IGNORECASE)
+_WORD_RE = re.compile(r"[a-z0-9']+")
+_REPEAT_OVERLAP = 0.7
+_REPEAT_MIN_WORDS = 4
+_STOP_WORDS = frozenset(
+    "this that these those such with from have has had been were was will would could should "
+    "their there them they than then also into onto over under after before about against "
+    "between during through while which what when where whose who whom more most some other "
+    "said says its his her our your not but and the for are can may just only very".split()
+)
 
 _MONTH_ABBREVS = (
     "Jan",
@@ -102,6 +120,36 @@ def check_truncation(sentence: str) -> bool:
     return not words or words[-1].lower() not in _DANGLING
 
 
+def check_cutoff(sentence: str) -> bool:
+    """True if *sentence*, minus trailing ``[[…]]`` markers, ends in terminal punctuation."""
+    text = _MARKERS_RE.sub("", sentence.strip()).rstrip()
+    return bool(_TERMINAL_RE.search(text))
+
+
+def check_dangling(sentence: str) -> bool:
+    """True unless *sentence* opens with a back-referring demonstrative and a noun."""
+    return not _DEMONSTRATIVE_RE.match(sentence.strip().lstrip("\"'“‘("))
+
+
+def _content_words(sentence: str) -> set[str]:
+    text = sentence.replace("’", "'").lower()
+    return {w for w in _WORD_RE.findall(text) if len(w) >= 4 and w not in _STOP_WORDS}
+
+
+def check_repeat(sentence: str, earlier: Iterable[set[str]]) -> bool:
+    """True unless *sentence*'s content words overlap ≥ 70% with an earlier kept sentence."""
+    words = _content_words(sentence)
+    # Short sentences ("The vote was 38 to 12.") share their few words with the sentence
+    # they follow; only sentences with enough content words can be judged as repeats.
+    if len(words) < _REPEAT_MIN_WORDS:
+        return True
+    return not any(
+        len(prev) >= _REPEAT_MIN_WORDS
+        and len(words & prev) / min(len(words), len(prev)) >= _REPEAT_OVERLAP
+        for prev in earlier
+    )
+
+
 def _interval_key(match: re.Match[str]) -> tuple[int, str]:
     raw = match.group(1).lower()
     value = int(raw) if raw.isdigit() else _NUMBER_WORDS.get(raw, 1)
@@ -148,7 +196,10 @@ def _split_paragraph(paragraph: str) -> list[str]:
     """Sentences of *paragraph*; one ending in a month/title abbreviation joins the next."""
     out: list[str] = []
     carry = False
-    for sentence in split_sentences(paragraph):
+    # A citation marker ends a sentence even without punctuation: that is how a cut-off
+    # sentence runs into the next one.
+    pieces = re.split(r"(?<=\]\])\s+", paragraph)
+    for sentence in (s for piece in pieces for s in split_sentences(piece)):
         if carry:
             out[-1] = f"{out[-1]} {sentence}"
         else:
@@ -162,17 +213,24 @@ def validate_filler(
     extractions: Sequence[str | Mapping] = (),
     *,
     patterns: Collection[re.Pattern[str]] | None = None,
+    earlier: Sequence[str] = (),
+    opens_section: bool = True,
 ) -> ValidationResult:
-    """Drop meta, truncated, cross-source and page-chrome sentences from *text*.
+    """Drop meta, truncated, cut-off, dangling, repeated, cross-source and chrome sentences.
 
     *extractions* are the cited extractions the text was written from. *patterns*
-    defaults to ``config/filler-patterns.toml``, read on each call.
+    defaults to ``config/filler-patterns.toml``, read on each call. For text that is one
+    piece of a longer section, *earlier* holds the section's sentences kept so far (for
+    the repeat check) and *opens_section* is False unless the piece starts the section or
+    follows a dropped piece (for the dangling check).
     """
     if patterns is None:
         patterns = load_filler_patterns()
     sources = [extraction_text(e) for e in extractions]
     result = ValidationResult()
     paragraphs: list[str] = []
+    seen = [_content_words(s) for s in earlier]
+    prev_dropped = opens_section  # nothing before the first sentence counts as a drop
     for paragraph in _PARAGRAPH_SPLIT_RE.split(text):
         sentences = _split_paragraph(paragraph)
         kept_here: list[str] = []
@@ -182,6 +240,12 @@ def validate_filler(
                 reason = "meta"
             elif index == len(sentences) - 1 and not check_truncation(sentence):
                 reason = "truncated"
+            elif not check_cutoff(sentence):
+                reason = "cutoff"
+            elif index == 0 and prev_dropped and not check_dangling(sentence):
+                reason = "dangling"
+            elif not check_repeat(sentence, seen):
+                reason = "repeat"
             elif not check_chrome(sentence):
                 reason = "chrome"
             elif not check_arithmetic(sentence, sources):
@@ -189,15 +253,23 @@ def validate_filler(
             if reason is None:
                 kept_here.append(sentence)
                 result.kept.append(sentence)
+                seen.append(_content_words(sentence))
             else:
                 result.dropped.append(DroppedSentence(sentence, reason))
+            prev_dropped = reason is not None
         if kept_here:
             paragraphs.append(" ".join(kept_here))
     result.text = "\n\n".join(paragraphs)
     return result
 
 
-def check_chunk_filler(text: str, extractions: Sequence[str | Mapping] = ()) -> str | None:
+def check_chunk_filler(
+    text: str,
+    extractions: Sequence[str | Mapping] = (),
+    *,
+    earlier: Sequence[str] = (),
+    opens_section: bool = True,
+) -> str | None:
     """The first failure reason of *text* (one of ``REASONS``), or None."""
-    result = validate_filler(text, extractions)
+    result = validate_filler(text, extractions, earlier=earlier, opens_section=opens_section)
     return result.dropped[0].reason if result.dropped else None

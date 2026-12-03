@@ -27,7 +27,7 @@ from src.summarizers.bakeoff import (
 from src.summarizers.claude_writer import WriterRun, build_request
 from src.summarizers.writer import write_sections
 from src.validators.grounding import ValidatorRun
-from tests.stub_claude import Reply, StubClaude
+from tests.stub_claude import Reply, StubClaude, grounded_sentence
 from tests.stub_ollama import StubOllama
 
 DATE = "2026-03-10"
@@ -36,12 +36,12 @@ SECTIONS = {"Tech": (1, 2), "World": (3, 4)}
 
 
 def _grounded(n: int) -> str:
-    return f"Orion Corp reported {n}00 widgets shipped to Lisbon. [[{n}]]"
+    return f"{grounded_sentence(n)} [[{n}]]"
 
 
-# Tech: two grounded, cited chunks (8 words each).
+# Tech: two grounded, cited chunks (13 words each).
 TECH_REPLY = f"{_grounded(1)} {_grounded(2)}"
-# World: one good chunk (8 words), one wrong number (999 is in no article), one uncited tail.
+# World: one good chunk (13 words), one wrong number (999 is in no article), one uncited tail.
 WORLD_REPLY = (
     f"{_grounded(3)} Orion Corp reported 999 widgets shipped to Lisbon. [[4]] "
     "Lisbon saw more widgets arrive."
@@ -134,11 +134,11 @@ async def test_scores_local_and_claude(db, ollama):
     report = await run_bakeoff(db, _config(ollama), MODEL, DATE)
     tech, world = report["sections"]["Tech"], report["sections"]["World"]
 
-    assert tech["local"] == {"pass_rate": 1.0, "coverage": 1.0, "words": 16, "fallback": False}
+    assert tech["local"] == {"pass_rate": 1.0, "coverage": 1.0, "words": 26, "fallback": False}
     # 1 of 3 chunks kept: two-thirds dropped is over the 0.3 limit, so it would fall back.
     assert world["local"]["pass_rate"] == pytest.approx(1 / 3)
     assert world["local"]["coverage"] == 0.5
-    assert world["local"]["words"] == 8
+    assert world["local"]["words"] == 13
     assert world["local"]["fallback"] is True
 
     assert tech["claude"] == {"pass_rate": 0.75, "coverage": 0.5, "words": 20, "fallback": False}
@@ -146,7 +146,7 @@ async def test_scores_local_and_claude(db, ollama):
 
     local_t, claude_t = report["totals"]["local"], report["totals"]["claude"]
     assert local_t["pass_rate"] == pytest.approx((1 + 1 / 3) / 2)
-    assert (local_t["coverage"], local_t["words"], local_t["fallbacks"]) == (0.75, 12, 1)
+    assert (local_t["coverage"], local_t["words"], local_t["fallbacks"]) == (0.75, 19.5, 1)
     assert claude_t == {"pass_rate": 0.75, "coverage": 0.5, "words": 20, "fallbacks": 1}
 
 
@@ -256,16 +256,16 @@ def test_cli_prints_table_and_writes_json(cli_env, ollama):
     assert header.split() == ["section"] + ["pass%", "cov%", "words", "fb"] * 2
     assert f"local: {MODEL}" in result.output and "claude" in result.output
     tech = next(line for line in result.output.splitlines() if line.startswith("Tech"))
-    assert tech.split() == ["Tech", "100%", "100%", "16", "0", "75%", "50%", "20", "0"]
+    assert tech.split() == ["Tech", "100%", "100%", "26", "0", "75%", "50%", "20", "0"]
     world = next(line for line in result.output.splitlines() if line.startswith("World"))
-    assert world.split() == ["World", "33%", "50%", "8", "1", "n/a", "n/a", "n/a", "1"]
+    assert world.split() == ["World", "33%", "50%", "13", "1", "n/a", "n/a", "n/a", "1"]
     total = next(line for line in result.output.splitlines() if line.startswith("TOTAL"))
-    assert total.split() == ["TOTAL", "67%", "75%", "12", "1", "75%", "50%", "20", "1"]
+    assert total.split() == ["TOTAL", "67%", "75%", "20", "1", "75%", "50%", "20", "1"]
 
     path = cli_env / "data" / "bakeoff-2026-03-10-test-model_7b.json"
     report = json.loads(path.read_text())
     assert report["model"] == MODEL and report["date"] == DATE
-    assert report["sections"]["Tech"]["local"]["words"] == 16
+    assert report["sections"]["Tech"]["local"]["words"] == 26
     assert report["sections"]["Tech"]["claude"]["pass_rate"] == 0.75
     assert report["totals"]["local"]["fallbacks"] == 1
 
@@ -322,7 +322,9 @@ async def test_writer_stores_chunk_stats(tmp_path, monkeypatch):
     try:
         with StubClaude() as claude, StubOllama() as ollama:
             # Tech: 4 chunks, one uncited tail (25% dropped, kept). World: all good.
-            claude.reply("Tech", Reply(f"{TECH_REPLY} {_grounded(1)} Loose words."))
+            claude.reply(
+                "Tech", Reply(f"{TECH_REPLY} {grounded_sentence(1, 1)} [[1]] Loose words.")
+            )
             config = Config(
                 ollama=OllamaConfig(host=ollama.url),
                 writer=WriterConfig(

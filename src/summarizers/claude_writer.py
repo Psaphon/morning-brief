@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -309,10 +310,19 @@ def check_section(
     chunks = split_cited_chunks(text)
     kept: list[tuple[str, list[int]]] = []
     dropped = 0
+    previous_dropped = True  # the first chunk opens the section
     for body, ids in chunks:
         reason = _chunk_failure(
-            body, ids, sources, validator, {a["id"]: a for a in articles}, section
+            body,
+            ids,
+            sources,
+            validator,
+            {a["id"]: a for a in articles},
+            section,
+            earlier=[b for b, _ in kept],
+            opens_section=previous_dropped,
         )
+        previous_dropped = reason is not None
         if reason is None:
             kept.append((body, [i for i in ids if isinstance(i, int)]))
         else:
@@ -342,6 +352,8 @@ def _chunk_failure(
     validator: ValidatorRun | None,
     by_id: dict[int, dict] | None = None,
     section: str | None = None,
+    earlier: Sequence[str] = (),
+    opens_section: bool = True,
 ) -> str | None:
     if not ids:
         return "uncited"
@@ -374,7 +386,12 @@ def _chunk_failure(
             ],
         )
     if reason is None:
-        reason = check_chunk_filler(body, [sources[i] for i in ids if isinstance(i, int)])
+        reason = check_chunk_filler(
+            body,
+            [sources[i] for i in ids if isinstance(i, int)],
+            earlier=earlier,
+            opens_section=opens_section,
+        )
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])
         return None

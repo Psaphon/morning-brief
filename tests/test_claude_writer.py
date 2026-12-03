@@ -392,13 +392,14 @@ async def test_cap_switches_to_local_and_alerts_once(db, credentials, claude, ol
     assert claude.requests == []
     assert {s["writer"] for s in segments.values()} == {"local fallback"}
     assert len(ollama.generate_calls) == 3
-    assert run.alerts == [f"writer spend cap reached {MONTH}"]
+    assert run.alerts[0] == f"writer spend cap reached {MONTH}"
+    assert run.alerts[1].startswith("3 of 3 sections fell back to the local writer")
     capped = [r for r in caplog.records if "spend cap" in r.getMessage()]
     assert len(capped) == 1 and capped[0].levelno == logging.WARNING
 
     _reset_briefing(db)  # same month, a second run: no second alert
     run2, _ = await _write(db, config)
-    assert run2.alerts == []
+    assert [a for a in run2.alerts if "spend cap" in a] == []
     assert claude.requests == []
 
 
