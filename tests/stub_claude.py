@@ -107,12 +107,22 @@ def article_ids(content: str) -> list[int]:
     return [int(m) for m in re.findall(r"^\[(\d+)\] ", content, re.MULTILINE)]
 
 
+_TAIL_STEMS = ("cargo", "crate", "pallet", "freight", "barge")
+
+
+def grounded_sentence(article_id: int, k: int = 0) -> str:
+    """A sentence grounded in fixture article *article_id*, distinct for each *k*.
+
+    The lowercase tail words are not names or numbers, so grounding passes, but they keep
+    sentences from overlapping enough to trip the repeat rule.
+    """
+    tail = " ".join(f"{stem}{chr(97 + article_id)}{chr(97 + k)}" for stem in _TAIL_STEMS)
+    return f"Orion Corp reported {article_id}00 widgets shipped to Lisbon {tail}."
+
+
 def good_chunks(article_id: int, count: int = 1) -> str:
     """*count* chunks grounded in the test fixture's article *article_id* (see the tests)."""
-    return " ".join(
-        f"Orion Corp reported {article_id}00 widgets shipped to Lisbon. [[{article_id}]]"
-        for _ in range(count)
-    )
+    return " ".join(f"{grounded_sentence(article_id, k)} [[{article_id}]]" for k in range(count))
 
 
 def default_text(section: str, content: str) -> str:

@@ -43,6 +43,9 @@
             padding: 1rem;
             margin-bottom: 1rem;
         }
+        .headlines h3 { font-size: 0.85em; text-transform: uppercase; margin: 16px 0 6px; }
+        .headline-list { list-style: none; margin: 0; padding: 0; }
+        .headline-list li { margin: 4px 0; }
         .section h2 {
             font-size: 1.1rem;
             font-weight: 600;
@@ -348,7 +351,7 @@
     <header>
         <h1>Morning Brief</h1>
         <div class="date">{{ date }}</div>
-        <div class="stats">{{ total_articles }} articles across {{ categories | length }} categories</div>
+        <div class="stats">{{ total_articles }} articles across {{ section_count }} sections</div>
     </header>
 
     {% if briefing %}
@@ -414,7 +417,7 @@
     {% for category, articles in categories.items() %}
     <div class="section">
         <h2>{{ category }}</h2>
-        {% for article in articles %}
+        {% for article in articles if not article.teaser_only %}
         <div class="article">
             <div class="source">{{ article.source }}</div>
             <h3><a href="{{ article.url }}">{{ article.title }}</a></h3>
@@ -431,6 +434,17 @@
             {% endif %}
         </div>
         {% endfor %}
+        {% set headlines = articles | selectattr("teaser_only") | list %}
+        {% if headlines %}
+        <div class="headlines">
+            <h3>Also in the headlines</h3>
+            <ul class="headline-list">
+                {% for h in headlines %}
+                <li><a href="{{ h.url | http_url }}">{{ h.title }}</a> <span class="source">{{ h.source }}</span></li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
     </div>
     {% endfor %}
 
@@ -820,7 +834,7 @@
             if (sec.writer === 'local fallback') {
                 var note = document.createElement('div');
                 note.className = 'segment-writer-note';
-                note.textContent = 'local fallback';
+                note.textContent = 'Local draft: not checked by the section writer';
                 wrapper.appendChild(note);
             }
 

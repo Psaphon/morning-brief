@@ -14,12 +14,14 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
 
 from ..config import WriterConfig
+from ..processors.freshness import relative_when, when_grounding
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
 from ..validators.rules import check_chunk_filler
@@ -47,6 +49,8 @@ no speculation, no filler.
 marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the \
 ids given. Put the marker after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Write tense from the brief date: past events in past tense; never "today" or "tomorrow" \
+for an event on another date.
 - Report what happened in neutral terms, the same way whoever the subject is. Use the \
 neutral wording of a statement when one is given. Loaded or evaluative words appear only \
 inside a direct quote that names its speaker.
@@ -163,9 +167,15 @@ def prices_configured(config: WriterConfig) -> bool:
 def build_request(config: WriterConfig, section: str, articles: list[dict]) -> dict:
     """The Messages API body for one section: extractions only, nothing else."""
     lines = [f"Section: {section}", ""]
+    brief_date = next((a["brief_date"] for a in articles if a.get("brief_date")), None)
+    if brief_date:
+        lines.insert(1, f"Brief date: {brief_date}")
     for article in articles:
         lines.append(f"[{article['id']}] {article.get('title', '')}")
         lines.append(f"Source: {article.get('source', '')}")
+        when = relative_when(article.get("event_date"), article.get("brief_date"))
+        if when:
+            lines.append(f"When: {when}")
         lines.append(f"What happened: {article['summary']}")
         details = article.get("details") or []
         if details:
@@ -275,6 +285,22 @@ def split_cited_chunks(text: str) -> list[tuple[str, list[int | str]]]:
     return chunks
 
 
+def grounding_text(article: dict) -> str:
+    """Everything the writer was shown for *article* (see :func:`build_request`).
+
+    The grounding check must see the same facts as the writer: a name or role taken
+    from the People or Statements lines, or the outlet on the Source line, is grounded.
+    Checking only title + ``what_happened`` + ``details`` dropped those chunks as
+    ungrounded names and sent 5 of 7 sections to the local fallback (2026-12-01/02).
+    """
+    parts = [article.get("title", ""), article.get("source", ""), _briefing_text(article)]
+    parts.append(when_grounding(article))
+    parts.extend(f"{p.name} {p.role}" for p in people_from(article.get("people")))
+    for c in claims_from(article.get("claims")):
+        parts.extend([c.speaker, c.subject, c.text, c.neutral])
+    return "\n".join(p for p in parts if p)
+
+
 def check_section(
     text: str,
     articles: list[dict],
@@ -287,17 +313,26 @@ def check_section(
 
     A chunk is dropped (and counted under its reason in *run*) when it has no citation,
     cites an id that is not in this section, or fails the grounding check against the
-    union of its cited articles' title, ``what_happened`` and ``details``. The section
+    union of its cited articles' grounding text (see :func:`grounding_text`). The section
     falls back when dropped / total is above ``max_drop_share`` or nothing survives.
     """
-    sources = {a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}" for a in articles}
+    sources = {a["id"]: grounding_text(a) for a in articles}
     chunks = split_cited_chunks(text)
     kept: list[tuple[str, list[int]]] = []
     dropped = 0
+    previous_dropped = True  # the first chunk opens the section
     for body, ids in chunks:
         reason = _chunk_failure(
-            body, ids, sources, validator, {a["id"]: a for a in articles}, section
+            body,
+            ids,
+            sources,
+            validator,
+            {a["id"]: a for a in articles},
+            section,
+            earlier=[b for b, _ in kept],
+            opens_section=previous_dropped,
         )
+        previous_dropped = reason is not None
         if reason is None:
             kept.append((body, [i for i in ids if isinstance(i, int)]))
         else:
@@ -327,6 +362,8 @@ def _chunk_failure(
     validator: ValidatorRun | None,
     by_id: dict[int, dict] | None = None,
     section: str | None = None,
+    earlier: Sequence[str] = (),
+    opens_section: bool = True,
 ) -> str | None:
     if not ids:
         return "uncited"
@@ -359,7 +396,21 @@ def _chunk_failure(
             ],
         )
     if reason is None:
-        reason = check_chunk_filler(body, [sources[i] for i in ids if isinstance(i, int)])
+        reason = check_chunk_filler(
+            body,
+            [sources[i] for i in ids if isinstance(i, int)],
+            earlier=earlier,
+            opens_section=opens_section,
+            event_dates=[(by_id or {}).get(i, {}).get("event_date") for i in ids if i in sources],
+            brief_date=next(
+                (
+                    a["brief_date"]
+                    for i in ids
+                    if (a := (by_id or {}).get(i)) and a.get("brief_date")
+                ),
+                None,
+            ),
+        )
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])
         return None

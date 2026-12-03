@@ -21,6 +21,8 @@ from src.db import Database
 from src.summarizers.claude_writer import (
     WriterRun,
     build_request,
+    check_section,
+    grounding_text,
     load_api_key,
     split_cited_chunks,
 )
@@ -232,6 +234,63 @@ async def test_chunk_may_combine_two_cited_sources(db, credentials, claude, olla
     assert sum(run.dropped.values()) == 0
 
 
+ATTRIBUTED = {
+    "id": 9,
+    "title": "Documentary opens in theaters",
+    "source": "Example Wire",
+    "summary": "A documentary about an artist opens in US theaters this week.",
+    "details": ["It runs 90 minutes."],
+    "people": [{"name": "Mara Velin", "role": "co-director and cinematographer"}],
+    "claims": [
+        {
+            "text": "The film took nine years to make.",
+            "speaker": "Tobias Renk",
+            "kind": "stated",
+            "subject": "A Lantern in Fog",
+        }
+    ],
+}
+
+
+def test_grounding_sees_people_and_statements_the_writer_was_shown():
+    # 2026-12-01/02: names from the People lines failed the name check, so 5 of 7
+    # sections fell back to the local writer.
+    chunk = (
+        "Mara Velin, the co-director and cinematographer, appears in the film. "
+        "Director Tobias Renk said A Lantern in Fog took nine years."
+    )
+    assert check_chunk(chunk, [grounding_text(ATTRIBUTED)]) is None
+
+
+def test_grounding_text_covers_every_request_line():
+    request = build_request(WriterConfig(), "Art", [ATTRIBUTED])["messages"][0]["content"]
+    source = grounding_text(ATTRIBUTED)
+    for needle in [
+        "Example Wire",
+        "Mara Velin",
+        "cinematographer",
+        "Tobias Renk",
+        "Lantern in Fog",
+    ]:
+        assert needle in request and needle in source, needle
+
+
+def test_check_section_keeps_chunks_naming_people_from_the_request():
+    text = (
+        "Mara Velin, the co-director and cinematographer, appears in the film. [[9]] "
+        "Tobias Renk said A Lantern in Fog took nine years to make. [[9]]"
+    )
+    run = WriterRun()
+    draft = check_section(text, [ATTRIBUTED], WriterConfig(), ValidatorRun(), run, "Art")
+    assert draft is not None
+    assert run.dropped.get("name", 0) == 0
+
+
+def test_grounding_still_drops_a_name_nobody_was_shown():
+    chunk = "Mara Velin met Zanzibar Quill at the premiere."
+    assert check_chunk(chunk, [grounding_text(ATTRIBUTED)]) == "name"
+
+
 # --- fallbacks --------------------------------------------------------------------
 
 
@@ -333,13 +392,14 @@ async def test_cap_switches_to_local_and_alerts_once(db, credentials, claude, ol
     assert claude.requests == []
     assert {s["writer"] for s in segments.values()} == {"local fallback"}
     assert len(ollama.generate_calls) == 3
-    assert run.alerts == [f"writer spend cap reached {MONTH}"]
+    assert run.alerts[0] == f"writer spend cap reached {MONTH}"
+    assert run.alerts[1].startswith("3 of 3 sections fell back to the local writer")
     capped = [r for r in caplog.records if "spend cap" in r.getMessage()]
     assert len(capped) == 1 and capped[0].levelno == logging.WARNING
 
     _reset_briefing(db)  # same month, a second run: no second alert
     run2, _ = await _write(db, config)
-    assert run2.alerts == []
+    assert [a for a in run2.alerts if "spend cap" in a] == []
     assert claude.requests == []
 
 

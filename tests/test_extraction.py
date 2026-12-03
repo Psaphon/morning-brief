@@ -178,12 +178,14 @@ def test_config_defaults(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
     o = load_config().ollama
-    assert (o.num_ctx, o.extract_temperature, o.extract_seed) == (8192, 0.1, 42)
-    assert (o.extract_max_words, o.extract_num_predict, o.chars_per_token) == (120, 900, 4)
+    assert (o.num_ctx, o.extract_temperature, o.extract_seed) == (10240, 0.1, 42)
+    assert (o.extract_max_words, o.extract_num_predict, o.chars_per_token) == (120, 2560, 4)
 
 
 def test_max_chars_fits_context():
-    assert extraction_max_chars(OllamaConfig()) == (8192 - 900 - 600) * 4
+    assert extraction_max_chars(OllamaConfig()) == (10240 - 2560 - 600) * 4
+    # Raising the output cap must not shrink the article text the model sees.
+    assert extraction_max_chars(OllamaConfig()) >= (8192 - 900 - 600) * 4
     small = OllamaConfig(num_ctx=4096, extract_num_predict=500, chars_per_token=3)
     assert extraction_max_chars(small) == (4096 - 500 - 600) * 3
 
@@ -465,3 +467,44 @@ def test_roundup_rule_defaults_to_false():
 
     assert "ONLY if" in EXTRACTION_PROMPT
     assert "When unsure, use false" in EXTRACTION_PROMPT
+
+
+# JSON replies tokenize at about 3.6 characters per token (a reply cut at the 900-token
+# cap ended near character 3,200, 2026-12-03); 3.4 leaves a margin.
+JSON_CHARS_PER_TOKEN = 3.4
+
+
+def test_output_cap_fits_a_maximal_extraction_reply():
+    import json
+
+    from src.summarizers import schema
+
+    def words(n: int) -> str:
+        return " ".join(["council"] * n)
+
+    reply = {
+        "what_happened": words(120),
+        "details": [words(schema.DETAIL_MAX_WORDS)] * schema.MAX_DETAILS,
+        "entities": ["Example Name"] * schema.MAX_LIST_ITEMS,
+        "numbers": ["$1.2 billion"] * schema.MAX_LIST_ITEMS,
+        "event_date": "2026-12-01",
+        "status": "confirmed",
+        "is_roundup": False,
+        "people": [{"name": "Mara Velin", "role": words(6)}] * schema.MAX_PEOPLE,
+        "claims": [
+            {
+                "text": words(35),
+                "kind": "reported",
+                "speaker": "Mara Velin",
+                "subject": words(4),
+                "tone": "evaluative",
+                "neutral": words(30),
+            }
+        ]
+        * schema.MAX_CLAIMS,
+        "section": "us-politics",
+        "kind": "news",
+        "ticker_sentiment": {},
+    }
+    tokens = len(json.dumps(reply, indent=2)) / JSON_CHARS_PER_TOKEN
+    assert tokens <= OllamaConfig().extract_num_predict, tokens

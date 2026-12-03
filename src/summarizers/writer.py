@@ -39,8 +39,42 @@ logger = logging.getLogger(__name__)
 
 
 def _group_by_section(articles: list[dict]) -> dict[str, list[dict]]:
+    """Group briefing articles by section; an article appears in one section only.
+
+    A repeated id, or an article linked by ``duplicate_of`` to another in the same
+    group, is dropped: the group keeps its first article in today's order, in that
+    article's section.
+    """
+    candidates = _briefing_articles(articles)
+    parent_of = {
+        a["id"]: a["duplicate_of"]
+        for a in candidates
+        if a.get("id") is not None and a.get("duplicate_of") is not None
+    }
+    present = {a.get("id") for a in candidates}
+
+    def group_key(art_id: object) -> object:
+        """The id at the end of the ``duplicate_of`` chain, among today's articles."""
+        seen = {art_id}
+        while (parent := parent_of.get(art_id)) in present and parent not in seen:
+            seen.add(parent)
+            art_id = parent
+        return art_id
+
     sections: dict[str, list[dict]] = {}
-    for article in _briefing_articles(articles):
+    kept: dict[object, object] = {}  # group key -> id of the article kept
+    for article in candidates:
+        art_id = article.get("id")
+        if art_id is not None:
+            key = group_key(art_id)
+            if key in kept:
+                logger.info(
+                    "Dropping article %s from the briefing: duplicate of article %s",
+                    art_id,
+                    kept[key],
+                )
+                continue
+            kept[key] = art_id
         sections.setdefault(article.get("category", "General"), []).append(article)
     return sections
 
@@ -125,7 +159,7 @@ async def write_sections(
     if api_key is None:
         return await generate_daily_briefing(db, config.ollama, validator)
 
-    articles = with_details(db, db.get_todays_articles())
+    articles = with_details(db, db.get_todays_articles(), today)
     sections = _group_by_section(articles)
     if not sections:
         logger.info("No summaries available for daily briefing")
@@ -151,6 +185,7 @@ async def write_sections(
                 run.fallback += 1
                 segments.append(await _local_section(config, section, section_articles, validator))
 
+    _fallback_alert(run)
     rendered = "\n\n".join(s["text"] for s in segments)
     model = writer.model if run.claude else config.ollama.model
     db.save_briefing(today, rendered, model, json.dumps(segments))
@@ -161,6 +196,21 @@ async def write_sections(
         run.fallback,
     )
     return rendered
+
+
+FALLBACK_ALERT_THRESHOLD = 3
+
+
+def _fallback_alert(run: WriterRun) -> None:
+    """Alert once when at least ``FALLBACK_ALERT_THRESHOLD`` sections fell back."""
+    if run.fallback < FALLBACK_ALERT_THRESHOLD:
+        return
+    top = sorted(((n, r) for r, n in run.dropped.items() if n), reverse=True)[:3]
+    reasons = ", ".join(f"{r} {n}" for n, r in top) or "none recorded"
+    run.alerts.append(
+        f"{run.fallback} of {run.sections} sections fell back to the local writer "
+        f"(top drop reasons: {reasons})"
+    )
 
 
 def _cap_reached(db, config: Config, run: WriterRun) -> bool:

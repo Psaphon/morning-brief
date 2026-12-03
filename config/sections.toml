@@ -4,6 +4,9 @@
 # `collapsed` = start collapsed on the page. `drop` is not a page section: items
 # routed to it are left out of every section. An unknown or missing `section` falls
 # back to the section of the feed's own category (src/processors/lanes.py).
+# `allow_opinion = true` lets a section keep articles whose extraction `kind` is
+# `opinion` or `essay`; without it (the default, false) they are dropped from the
+# section. `promo` articles are always dropped.
 
 [[sections]]
 id = "us-politics"
@@ -20,14 +23,17 @@ name = "World News"
 [[sections]]
 id = "crypto"
 name = "Crypto / Web3 / ReFi"
+allow_opinion = true
 
 [[sections]]
 id = "software-dev"
 name = "Software Dev / DevOps / AI / ML"
+allow_opinion = true
 
 [[sections]]
 id = "art"
 name = "Art / Ceramics / Visual"
+allow_opinion = true
 
 [[sections]]
 id = "science-space"
@@ -41,6 +47,7 @@ name = "Sports"
 id = "reading"
 name = "Reading"
 collapsed = true
+allow_opinion = true  # Reading exists for essays and long reads
 
 [[sections]]
 id = "drop"

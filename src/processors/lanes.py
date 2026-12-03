@@ -59,6 +59,7 @@ class Sections:
 
     names: dict[str, str]  # id -> display name, in page order
     collapsed: frozenset[str] = frozenset()
+    allow_opinion: frozenset[str] = frozenset()
 
     def default_for(self, category: str) -> str | None:
         """Id of the section a feed *category* belongs to, or None if it matches none."""
@@ -78,6 +79,7 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
         raise ValueError(f"{path}: needs a non-empty [[sections]] list")
     names: dict[str, str] = {}
     collapsed: set[str] = set()
+    allow_opinion: set[str] = set()
     for entry in entries:
         sid, name = entry.get("id"), entry.get("name")
         if not (isinstance(sid, str) and sid and isinstance(name, str) and name):
@@ -87,28 +89,45 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
         names[sid] = name
         if entry.get("collapsed"):
             collapsed.add(sid)
+        if entry.get("allow_opinion") is True:
+            allow_opinion.add(sid)
     if DROP not in names:
         raise ValueError(f"{path}: the list must include {DROP!r}")
-    return Sections(names=names, collapsed=frozenset(collapsed))
+    return Sections(
+        names=names,
+        collapsed=frozenset(collapsed),
+        allow_opinion=frozenset(allow_opinion),
+    )
 
 
 def route_articles(
     articles: list[dict[str, Any]],
     extracted: dict[Any, str | None],
     sections: Sections,
+    kinds: dict[Any, str | None] | None = None,
 ) -> list[dict[str, Any]]:
     """Section each reader article by what it is about; the feed's category is the fallback.
 
     *extracted* maps article id to the ``section`` its extraction named. A valid id
     replaces the article's ``category`` with that section's display name; a missing or
-    unknown one leaves the feed's category. ``drop`` removes the article.
+    unknown one falls back to the section the feed's category starts with. A category
+    that matches no section is left as it is. ``drop`` removes the article.
+
+    *kinds* maps article id to the extraction's ``kind``. ``promo`` is dropped like
+    ``drop``; ``opinion`` and ``essay`` are dropped from sections that do not set
+    ``allow_opinion``. A missing or unknown kind counts as ``news``.
     """
     routed: list[dict[str, Any]] = []
     for article in articles:
         sid = extracted.get(article.get("id"))
         if sid not in sections.names:
-            sid = None
+            sid = sections.default_for(article.get("category") or "")
         if sid == DROP:
+            continue
+        kind = (kinds or {}).get(article.get("id"))
+        if kind == "promo":
+            continue
+        if kind in ("opinion", "essay") and sid is not None and sid not in sections.allow_opinion:
             continue
         if sid is not None:
             article = {**article, "category": sections.names[sid]}
@@ -251,7 +270,8 @@ class ReaderLaneDB:
         """
         if self._sections is not None:
             found = self._db.get_extraction_sections([a["id"] for a in articles if "id" in a])
-            articles = route_articles(articles, found, self._sections)
+            kinds = self._db.get_extraction_kinds([a["id"] for a in articles if "id" in a])
+            articles = route_articles(articles, found, self._sections, kinds)
         if include_reading:
             return articles
         return [a for a in articles if a.get("category") != "Reading"]

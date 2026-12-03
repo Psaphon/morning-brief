@@ -2070,7 +2070,7 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 
 **Branch:** `feature/teaser-gate`
 **Depends on:** none
-**Status:** Not Started
+**Status:** Merged (#130)
 **Requires:** ai
 
 ### Goal
@@ -2145,9 +2145,221 @@ Numbers and dated facts keep their conditions (pending, already paid, estimated,
 - **Drop, don't fix:** the validator drops a qualifier-less sentence rather than trying to repair it. That's cheap, and a missing sentence is better than a misleading one.
 - **Measure the model:** qualifier capture depends on the model's behavior, so it's tracked as a bakeoff score rather than asserted as a pass/fail unit test.
 
+## Feature: audit-quiet-verdict
+
+**Branch:** `feature/audit-quiet-verdict`
+**Depends on:** none
+**Status:** Merged (#131)
+**Requires:** ai
+
+### Goal
+
+Stop `source-audit` from calling a healthy but low-volume feed "failing".
+
+### Acceptance Criteria
+
+- [ ] A feed with zero items in the window, zero fetch errors, and at least one successful feed fetch in the window gets the verdict `quiet`. Its row also shows the date of the newest item ever seen, or `never`.
+- [ ] Any fetch error still yields `failing`, as today. A feed with zero items whose fetches all errored is `failing`, not `quiet`.
+- [ ] Fixtures: a stub feed that answers 200 with no new items gets `quiet`. A stub that answers 500 gets `failing`. Running `morning-brief audit-sources --days 7` against them exits 0 and prints both verdicts.
+- [ ] The JSON output (`data/source-audit-<date>.json`) carries the new verdict and the newest-item date.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/source_audit.py` | Modify | `quiet` verdict, newest-item date |
+| `tests/test_source_audit.py` | Modify | The criteria above |
+
+## Feature: fetch-probe
+
+**Branch:** `feature/fetch-probe`
+**Depends on:** none
+**Status:** Superseded by #125 (2026-11-30): the probe was run in session with these variants plus Accept, Accept-Encoding and redirects. Cause: NPR stalls any request whose User-Agent contains an email address. The table is in the #125 PR body and the private Source Audit artifact. A generic probe command is kept in FEATURE-REQUESTS.
+**Requires:** both
+
+### Goal
+
+Find out why the pipeline's HTTP client times out on some article pages that curl fetches fine.
+
+### Acceptance Criteria
+
+- [ ] `morning-brief fetch-probe URL` fetches the URL once for each variant below, using the pipeline's own client, and prints one row per variant: HTTP status, protocol version, elapsed time, bytes received, and timeout or error.
+  - the pipeline's current headers
+  - current headers without the contact header
+  - a plain User-Agent naming the tool, with no contact header
+  - HTTP/1.1 forced
+  - HTTP/2 enabled
+- [ ] Each variant uses `PROBE_TIMEOUT_SECONDS` (default 30). The command exits 0 when it finishes, even if every variant times out. It exits non-zero only for a bad URL or a bad argument.
+- [ ] Against the local stub server, the recorded requests show each variant's headers and protocol exactly as described.
+- [ ] The probe is read-only: no database writes, and nothing published.
+- [ ] [HUMAN] The PM runs the probe on hub against two NPR article URLs taken from a current NPR feed, and records the table in the Source Audit artifact (private), not in the repo.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/fetchers/probe.py` *(confirm)* | Create | Variants and the table |
+| `src/cli.py` *(confirm)* | Modify | `fetch-probe` command |
+| `tests/test_fetch_probe.py` | Create | Stub server and the criteria above |
+
+## Feature: feed-fetch-options
+
+**Branch:** `feature/feed-fetch-options`
+**Depends on:** fetch-probe
+**Status:** Superseded by #125 (2026-11-30): the fix is global and honest (the contact email moves to the From header for every feed; EDGAR keeps it in the User-Agent per SEC policy), so no per-feed options are needed. NPR Politics is back in the reader since v0.6.1. Kept in FEATURE-REQUESTS in case a future site needs a per-feed setting.
+**Requires:** both
+
+### Goal
+
+Let a single feed use the fetch settings the probe showed working, without changing any other feed.
+
+### Acceptance Criteria
+
+- [ ] Feed config accepts an optional `fetch` table with three keys:
+  - `send_contact` (bool, default true)
+  - `user_agent` (`default` or `plain`)
+  - `http_version` (`default`, `1.1` or `2`)
+- [ ] The settings apply to both the feed fetch and its article page fetches. They work the same in committed config and in the overlay.
+- [ ] Against the stub server, a feed with no `fetch` table sends exactly today's request. A feed with each option set sends the matching headers or protocol.
+- [ ] Unknown keys or values in `fetch` fail config loading with a clear error naming the feed.
+- [ ] [HUMAN] If the probe found a working variant, the PM sets it on the NPR feeds and moves NPR Politics back to the reader lane. The next `audit-sources` run shows NPR as `ok`. If no variant worked, the PM marks this criterion "not applicable" and the open-question default applies.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/config.py` | Modify | `fetch` table, validation |
+| `src/fetchers/` *(confirm)* | Modify | Apply per-feed options |
+| `tests/test_feed_fetch_options.py` | Create | The criteria above |
+
+### Key Decisions
+
+- Options are per feed, not global: one site's quirks shouldn't change how every other site sees the tool.
+- The options are a short fixed list instead of free-form headers, so every request change stays reviewable.
+
 ## Notes: brief-v2 PM review (2026-11-29)
 
 - **Paths mapped** from the plan's proposed `morning_brief/...` layout to the repo's `src/...` modules; new modules sit beside their peers.
 - **`section-polish` stays.** It covers titles, interest ordering, the token budget and also-covered links, not page design, so `visual-v2` depends on it rather than replacing it. Whichever of `section-polish` and `topic-routing` lands second folds its section config into the other's file.
 - **TVL removal is one function**, not a file: `src/fetchers/crypto.py` also fetches CoinGecko prices and gas.
 - **Art already exists:** `src/fetchers/art.py` picks a date-seeded Met artwork today. `art-of-the-day` extends it instead of adding a second museum client.
+
+## Feature: section-merge
+
+**Branch:** `fix/section-merge`
+**Depends on:** none
+**Status:** Merged (#134)
+**Requires:** ai
+
+### Goal
+
+One page section per reader section. An operator overlay category like "US Politics (factual, non-opinion)" rendered as its own section next to "US Politics", so the same stories appeared twice with contradictory framing (2026-12-02 edition). The header counted 8 categories while 7 sections rendered.
+
+### Acceptance Criteria
+
+- [x] The writer groups articles by their routed reader section id (`config/sections.toml`), never by the raw feed category. Fixture: feeds with categories "US Politics" and "US Politics (factual, non-opinion)" produce one "US Politics" section citing both.
+- [x] Cross-section dedupe: an article (or a `duplicate_of` group) is cited in at most one section, its routed one. Fixture: one article routed to software-dev and also present in crypto's input appears only under software-dev.
+- [x] The dashboard header counts rendered sections, not article categories.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/summarizers/writer.py` | Modify | group by section id, cross-section dedupe |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | header count |
+| `tests/test_section_merge.py` | Create | criteria above |
+
+## Feature: fallback-quality-gate
+
+**Branch:** `feature/fallback-quality-gate`
+**Depends on:** none
+**Status:** Merged (#135)
+**Requires:** ai
+
+### Goal
+
+A section written by the local fallback meets the same bar as a Claude section, or says plainly that it doesn't. On 2026-12-02, 5 of 7 sections fell back. Nearly every factual error the operator found was in those sections: sentences cut off before their citation, a paragraph opening on "This format…" after its lead sentence was dropped, the same story told three times, and filler summary sentences.
+
+### Acceptance Criteria
+
+- [x] **Truncation:** a sentence that does not end in terminal punctuation before its citation markers is dropped on both writer paths. Fixtures: "noting that he himself had 1,2" and "The Declaration of Independence cited 5,6".
+- [x] **Dangling opener:** a paragraph whose first sentence opens with a demonstrative referring back ("This format", "These events", "This situation") is dropped when the sentence before it was dropped or there is none.
+- [x] **Repeats:** within one section, a sentence whose content words overlap ≥ 70% with an earlier sentence is dropped (fixture: the same procurement story told three times).
+- [x] **Filler:** the banned-filler list gains the summary-sentence patterns "These … highlight/indicate/underscore …", "… will be watching …" and "… a sustained focus on …". Fixtures from the 2026-12-02 edition.
+- [x] **Banner:** a section written by the local fallback renders a visible "Local draft: not checked by the section writer" note.
+- [x] **Alert:** when 3 or more sections fall back in one run, the pipeline sends one high-priority notification through the existing notifier, with the count and the main drop reasons.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/validators/rules.py` | Modify | truncation, dangling opener, repeats |
+| `config/banned-phrases.txt` (or the existing filler list) | Modify | summary-sentence patterns |
+| `src/summarizers/writer.py`, `templates/dashboard.html` | Modify | banner, fallback count, alert |
+| `tests/test_fallback_quality.py` | Create | criteria above |
+
+## Feature: relative-time-gate
+
+**Branch:** `feature/relative-time-gate`
+**Depends on:** none
+**Status:** Merged (#136)
+**Requires:** ai
+
+### Goal
+
+"Today", "tomorrow" and "will" mean the day the brief is read. On 2026-12-02, a pre-vote article produced "Democrats will meet today" for a vote held on 12-01, and a hearing that had already happened was listed as "Tomorrow's focus". Items from 11-03 and 11-24 also got past `freshness-gate` (4 days).
+
+### Acceptance Criteria
+
+- [x] For each fact, the writer input states the event date relative to the brief date ("yesterday, 2026-12-01", "on 2026-11-03"), never the article's own "today".
+- [x] Validator (both paths): a sentence that uses "today", "tonight", "tomorrow", "will", "is scheduled to" or "ahead of" for a fact whose `event_date` is before the brief date is dropped. Fixture: the 12-01 caucus vote reported on 12-02.
+- [x] Facts with no `event_date` are counted in run metadata and logged once per run with the article ids. Fixture: an article published 12-01 about the 11-03 vote yields `event_date` 2026-11-03 and is dropped by `freshness-gate`.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/summarizers/claude_writer.py`, `src/summarizers/local.py` | Modify | relative event dates in the writer input |
+| `src/validators/rules.py` | Modify | tense check |
+| `src/processors/freshness.py` | Modify | missing `event_date` reporting |
+| `tests/test_relative_time.py` | Create | criteria above |
+
+## Feature: non-news-filter
+
+**Branch:** `feature/non-news-filter`
+**Depends on:** none
+**Status:** Merged (#137)
+**Requires:** ai
+
+### Goal
+
+News sections carry news. On 2026-12-02, Art carried a membership-discount ad, US Politics stitched a history essay into the news, and Crypto carried AI-lab and government-breach stories.
+
+### Acceptance Criteria
+
+- [x] Extraction records `kind`: one of `news`, `promo`, `opinion`, `essay`. `promo` is routed to `drop`. `opinion` and `essay` are left out of the news sections (`us-politics`, `florida-politics`, `world-news`) and kept, labelled, only where `config/sections.toml` allows them.
+- [x] Routing fixtures: an AI-lab model release routes to `software-dev`, not `crypto`, whatever the feed's category; a membership discount routes to `drop`.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/extractor.py` (prompt), `src/processors/lanes.py` | Modify | `kind` and routing |
+| `config/sections.toml` | Modify | which sections allow opinion or essay |
+| `tests/test_non_news_filter.py` | Create | criteria above |

@@ -26,11 +26,14 @@ class OllamaConfig:
     host: str = "http://localhost:11434"
     model: str = "gemma4:e4b"
     # Per-article extraction (structured output)
-    num_ctx: int = 8192
+    num_ctx: int = 10240
     extract_temperature: float = 0.1
     extract_seed: int = 42
     extract_max_words: int = 120
-    extract_num_predict: int = 900
+    # A maximal reply (people, claims with neutral wording, details) is ~2,200 tokens;
+    # at 900, long replies were cut mid-JSON and 17 of 94 articles failed (2026-12-03).
+    # num_ctx grew with it so the article-text budget did not shrink.
+    extract_num_predict: int = 2560
     # Briefing context window: up to READER_MAX_TOTAL articles with details.
     briefing_num_ctx: int = 32768
     chars_per_token: int = 4
@@ -134,6 +137,8 @@ class Config:
     signals_dir: Path = Path("data/signals")
     dedupe_window_hours: int = 48
     freshness_days: int = 4
+    min_body_words: int = 150
+    headlines_list: bool = True
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
     banned_overlay: Path | None = None
@@ -189,6 +194,11 @@ def audit_min_words() -> int:
     return int(os.environ.get("AUDIT_MIN_WORDS", "150"))
 
 
+def min_body_words() -> int:
+    """MIN_BODY_WORDS: words an extracted body needs to be citable (default 150)."""
+    return int(os.environ.get("MIN_BODY_WORDS", "150") or "150")
+
+
 def _validator_mode() -> str:
     """VALIDATOR_MODE: enforce (default), warn or off; anything else falls back to enforce."""
     raw = os.environ.get("VALIDATOR_MODE", "enforce").strip().lower() or "enforce"
@@ -241,11 +251,11 @@ def load_config() -> Config:
         ollama=OllamaConfig(
             host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
             model=os.environ.get("OLLAMA_MODEL", "gemma4:e4b"),
-            num_ctx=int(os.environ.get("OLLAMA_NUM_CTX", "8192")),
+            num_ctx=int(os.environ.get("OLLAMA_NUM_CTX", "10240")),
             extract_temperature=float(os.environ.get("EXTRACT_TEMPERATURE", "0.1")),
             extract_seed=int(os.environ.get("EXTRACT_SEED", "42")),
             extract_max_words=int(os.environ.get("EXTRACT_MAX_WORDS", "120")),
-            extract_num_predict=int(os.environ.get("EXTRACT_NUM_PREDICT", "900")),
+            extract_num_predict=int(os.environ.get("EXTRACT_NUM_PREDICT", "2560")),
             briefing_num_ctx=int(os.environ.get("BRIEFING_NUM_CTX", "32768")),
             chars_per_token=int(os.environ.get("CHARS_PER_TOKEN", "4")),
         ),
@@ -266,6 +276,9 @@ def load_config() -> Config:
         signals_dir=Path(os.environ.get("SIGNALS_DIR", "data/signals")),
         dedupe_window_hours=int(os.environ.get("DEDUPE_WINDOW_HOURS", "48")),
         freshness_days=int(os.environ.get("FRESHNESS_DAYS", "4") or "4"),
+        min_body_words=min_body_words(),
+        headlines_list=os.environ.get("HEADLINES_LIST", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,

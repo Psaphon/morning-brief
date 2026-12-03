@@ -186,6 +186,10 @@ class Database:
                 "is_roundup",
             ),
             (
+                "ALTER TABLE articles ADD COLUMN teaser_only INTEGER NOT NULL DEFAULT 0",
+                "teaser_only",
+            ),
+            (
                 "ALTER TABLE daily_briefings ADD COLUMN segment_map TEXT",
                 "daily_briefings.segment_map",
             ),
@@ -279,8 +283,13 @@ class Database:
         published_at: str | None = None,
         full_text: str | None = None,
         content_hash: str | None = None,
+        teaser_only: bool = False,
+        fetch_failed: bool = False,
     ) -> bool:
         """Insert an article. Returns True if inserted, False if duplicate.
+
+        ``fetch_failed`` (the page did not fetch) is recorded in ``extraction_failed``;
+        ``teaser_only`` (fetch failed, or the body is too short to cite) in its own column.
 
         published_at is normalised to ISO-8601 UTC 'Z' before storage. Feeds
         deliver RFC 822 ('Tue, 14 Jul 2026 00:00:00 GMT'), which cannot be
@@ -300,8 +309,9 @@ class Database:
         self.conn.execute(
             """INSERT INTO articles
                (url, url_hash, title, source, category, author,
-                published_at, fetched_at, full_text, content_hash, last_seen_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                published_at, fetched_at, full_text, content_hash, last_seen_at,
+                teaser_only, extraction_failed)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(url_hash) DO UPDATE SET last_seen_at = excluded.last_seen_at""",
             (
                 url,
@@ -315,6 +325,8 @@ class Database:
                 full_text,
                 content_hash,
                 now,
+                int(teaser_only),
+                int(fetch_failed),
             ),
         )
         self.conn.commit()
@@ -488,6 +500,7 @@ class Database:
                FROM articles
                WHERE summary IS NULL
                  AND extraction_failed = 0
+                 AND teaser_only = 0
                  AND duplicate_of IS NULL
                  AND full_text IS NOT NULL
                  AND fetched_at >= ?
@@ -559,6 +572,24 @@ class Database:
                 out[row["article_id"]] = [d for d in details if isinstance(d, str)]
         return out
 
+    def get_extraction_event_dates(self, article_ids: list[int]) -> dict[int, str | None]:
+        """The ``event_date`` each article's stored extraction named (None if absent or invalid)."""
+        out: dict[int, str | None] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    value = json.loads(row["json"]).get("event_date")
+                except (json.JSONDecodeError, AttributeError):
+                    value = None
+                out[row["article_id"]] = value if isinstance(value, str) else None
+        return out
+
     def get_extraction_sections(self, article_ids: list[int]) -> dict[int, str | None]:
         """The ``section`` each article's stored extraction named (None if absent or invalid)."""
         out: dict[int, str | None] = {}
@@ -575,6 +606,24 @@ class Database:
                 except (json.JSONDecodeError, AttributeError):
                     section = None
                 out[row["article_id"]] = section if isinstance(section, str) else None
+        return out
+
+    def get_extraction_kinds(self, article_ids: list[int]) -> dict[int, str | None]:
+        """The ``kind`` each article's stored extraction named (None if absent: old rows)."""
+        out: dict[int, str | None] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    kind = json.loads(row["json"]).get("kind")
+                except (json.JSONDecodeError, AttributeError):
+                    kind = None
+                out[row["article_id"]] = kind if isinstance(kind, str) else None
         return out
 
     def get_extraction_attribution(self, article_ids: list[int]) -> dict[int, dict[str, list]]:

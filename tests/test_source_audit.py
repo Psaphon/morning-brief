@@ -30,6 +30,8 @@ def _handler(request: httpx.Request) -> httpx.Response:
     host, path = request.url.host, request.url.path
     if host == "err.test":
         return httpx.Response(500)
+    if host == "quiet.test":
+        return httpx.Response(200, text=_rss(host, 0))
     if path == "/feed":
         return httpx.Response(200, text=_rss(host))
     return httpx.Response(200, text=_page(TEASER if host == "wall.test" else WORDS))
@@ -39,6 +41,7 @@ FEEDS = [
     {"source": "Full", "url": "https://full.test/feed", "category": "c"},
     {"source": "Wall", "url": "https://wall.test/feed", "category": "c"},
     {"source": "Err", "url": "https://err.test/feed", "category": "c"},
+    {"source": "Quiet", "url": "https://quiet.test/feed", "category": "c"},
 ]
 
 
@@ -58,6 +61,32 @@ async def test_verdicts():
     assert audits["Wall"].short_share == 1.0
     assert audits["Err"].verdict == "failing"
     assert audits["Err"].fetch_errors >= 1
+    assert audits["Quiet"].verdict == "quiet"
+    assert audits["Quiet"].items == 0
+    assert audits["Quiet"].newest_item == "never"
+
+
+def test_classify_quiet_vs_failing():
+    from src.processors.source_audit import classify
+
+    assert classify(0, 0, False, 0.0, 0.0, 0.0, 150) == "quiet"
+    assert classify(0, 1, False, 0.0, 0.0, 0.0, 150) == "failing"
+    assert classify(0, 1, True, 0.0, 0.0, 0.0, 150) == "failing"
+
+
+async def test_quiet_reports_newest_item_date():
+    old = (
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>x</title><item><title>T</title>'
+        "<link>https://quiet.test/a</link><pubDate>Mon, 02 Jan 2023 10:00:00 GMT</pubDate>"
+        "</item></channel></rss>"
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, text=old))
+    )
+    async with client:
+        (audit,) = await audit_feeds([FEEDS[3]], days=7, client=client)
+    assert audit.verdict == "quiet"
+    assert audit.newest_item == "2023-01-02"
 
 
 def test_markers_file_loads():
@@ -76,6 +105,7 @@ def test_cli_prints_rows_writes_json_and_is_read_only(tmp_path, monkeypatch):
         "| Full | `https://full.test/feed` | active | |\n"
         "| Wall | `https://wall.test/feed` | active | |\n"
         "| Err | `https://err.test/feed` | active | |\n"
+        "| Quiet | `https://quiet.test/feed` | active | |\n"
     )
     db_path = tmp_path / "mb.db"
     con = sqlite3.connect(db_path)
@@ -102,10 +132,16 @@ def test_cli_prints_rows_writes_json_and_is_read_only(tmp_path, monkeypatch):
     for name, verdict in [("Full", "ok"), ("Wall", "paywalled"), ("Err", "failing")]:
         line = next(ln for ln in result.output.splitlines() if ln.startswith(name))
         assert line.endswith(verdict)
+    quiet_line = next(ln for ln in result.output.splitlines() if ln.startswith("Quiet"))
+    assert quiet_line.endswith("quiet (newest: never)")
 
     reports = list((tmp_path / "data").glob("source-audit-*.json"))
     assert len(reports) == 1
-    assert len(json.loads(reports[0].read_text())["feeds"]) == 3
+    feeds = json.loads(reports[0].read_text())["feeds"]
+    assert len(feeds) == 4
+    quiet = next(f for f in feeds if f["source"] == "Quiet")
+    assert quiet["verdict"] == "quiet"
+    assert quiet["newest_item"] == "never"
 
     con = sqlite3.connect(db_path)
     assert con.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 1

@@ -69,7 +69,7 @@ def test_config_defaults():
     assert config.reader_max_total == 120
     assert config.run_deadline_minutes == 60
     assert config.ollama.extract_max_words == 120
-    assert config.ollama.extract_num_predict == 900
+    assert config.ollama.extract_num_predict == 2560
 
 
 def test_config_reads_environment(monkeypatch):
