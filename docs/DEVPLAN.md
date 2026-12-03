@@ -2254,7 +2254,7 @@ Let a single feed use the fetch settings the probe showed working, without chang
 
 **Branch:** `fix/section-merge`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#134)
 **Requires:** ai
 
 ### Goal
@@ -2282,7 +2282,7 @@ One page section per reader section. An operator overlay category like "US Polit
 
 **Branch:** `feature/fallback-quality-gate`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#135)
 **Requires:** ai
 
 ### Goal
@@ -2313,7 +2313,7 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 **Branch:** `feature/relative-time-gate`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#136)
 **Requires:** ai
 
 ### Goal
@@ -2341,7 +2341,7 @@ A section written by the local fallback meets the same bar as a Claude section, 
 
 **Branch:** `feature/non-news-filter`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#137)
 **Requires:** ai
 
 ### Goal
