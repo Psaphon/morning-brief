@@ -118,6 +118,9 @@ def test_reader_db_routes_and_drops():
         def get_extraction_sections(self, ids):
             return {1: "sports", 2: "drop", 3: None}
 
+        def get_extraction_kinds(self, ids):
+            return {}
+
     reader = ReaderLaneDB(FakeDB(), FeedLanes(), _sections())
     got = reader.get_todays_articles()
     assert [(a["id"], a["category"]) for a in got] == [(1, "Sports"), (3, CRYPTO)]

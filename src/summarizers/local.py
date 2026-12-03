@@ -121,6 +121,11 @@ same way whoever the subject is. Keep the loaded words only in text, as the sour
 source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
 sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
 interest relevance, such as a local crime report).
+  AI labs, AI models and AI policy go to software-dev, even when the feed is a crypto feed. \
+crypto means blockchain, tokens and exchanges only.
+- kind: "news" (reports an event), "promo" (ads, discounts, sponsored or membership offers), \
+"opinion" (a columnist's or author's view) or "essay" (history or explainer with no news \
+event). When unsure, use "news".
 - status: "happened", "scheduled" (still to come) or "ongoing".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \
