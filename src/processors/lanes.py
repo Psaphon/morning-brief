@@ -101,13 +101,14 @@ def route_articles(
 
     *extracted* maps article id to the ``section`` its extraction named. A valid id
     replaces the article's ``category`` with that section's display name; a missing or
-    unknown one leaves the feed's category. ``drop`` removes the article.
+    unknown one falls back to the section the feed's category starts with. A category
+    that matches no section is left as it is. ``drop`` removes the article.
     """
     routed: list[dict[str, Any]] = []
     for article in articles:
         sid = extracted.get(article.get("id"))
         if sid not in sections.names:
-            sid = None
+            sid = sections.default_for(article.get("category") or "")
         if sid == DROP:
             continue
         if sid is not None:

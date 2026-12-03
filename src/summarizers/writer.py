@@ -39,8 +39,42 @@ logger = logging.getLogger(__name__)
 
 
 def _group_by_section(articles: list[dict]) -> dict[str, list[dict]]:
+    """Group briefing articles by section; an article appears in one section only.
+
+    A repeated id, or an article linked by ``duplicate_of`` to another in the same
+    group, is dropped: the group keeps its first article in today's order, in that
+    article's section.
+    """
+    candidates = _briefing_articles(articles)
+    parent_of = {
+        a["id"]: a["duplicate_of"]
+        for a in candidates
+        if a.get("id") is not None and a.get("duplicate_of") is not None
+    }
+    present = {a.get("id") for a in candidates}
+
+    def group_key(art_id: object) -> object:
+        """The id at the end of the ``duplicate_of`` chain, among today's articles."""
+        seen = {art_id}
+        while (parent := parent_of.get(art_id)) in present and parent not in seen:
+            seen.add(parent)
+            art_id = parent
+        return art_id
+
     sections: dict[str, list[dict]] = {}
-    for article in _briefing_articles(articles):
+    kept: dict[object, object] = {}  # group key -> id of the article kept
+    for article in candidates:
+        art_id = article.get("id")
+        if art_id is not None:
+            key = group_key(art_id)
+            if key in kept:
+                logger.info(
+                    "Dropping article %s from the briefing: duplicate of article %s",
+                    art_id,
+                    kept[key],
+                )
+                continue
+            kept[key] = art_id
         sections.setdefault(article.get("category", "General"), []).append(article)
     return sections
 

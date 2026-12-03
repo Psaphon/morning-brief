@@ -2249,3 +2249,117 @@ Let a single feed use the fetch settings the probe showed working, without chang
 - **`section-polish` stays.** It covers titles, interest ordering, the token budget and also-covered links, not page design, so `visual-v2` depends on it rather than replacing it. Whichever of `section-polish` and `topic-routing` lands second folds its section config into the other's file.
 - **TVL removal is one function**, not a file: `src/fetchers/crypto.py` also fetches CoinGecko prices and gas.
 - **Art already exists:** `src/fetchers/art.py` picks a date-seeded Met artwork today. `art-of-the-day` extends it instead of adding a second museum client.
+
+## Feature: section-merge
+
+**Branch:** `fix/section-merge`
+**Depends on:** none
+**Status:** Complete
+**Requires:** ai
+
+### Goal
+
+One page section per reader section. An operator overlay category like "US Politics (factual, non-opinion)" rendered as its own section next to "US Politics", so the same stories appeared twice with contradictory framing (2026-12-02 edition). The header counted 8 categories while 7 sections rendered.
+
+### Acceptance Criteria
+
+- [x] The writer groups articles by their routed reader section id (`config/sections.toml`), never by the raw feed category. Fixture: feeds with categories "US Politics" and "US Politics (factual, non-opinion)" produce one "US Politics" section citing both.
+- [x] Cross-section dedupe: an article (or a `duplicate_of` group) is cited in at most one section, its routed one. Fixture: one article routed to software-dev and also present in crypto's input appears only under software-dev.
+- [x] The dashboard header counts rendered sections, not article categories.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/summarizers/writer.py` | Modify | group by section id, cross-section dedupe |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | header count |
+| `tests/test_section_merge.py` | Create | criteria above |
+
+## Feature: fallback-quality-gate
+
+**Branch:** `feature/fallback-quality-gate`
+**Depends on:** none
+**Status:** Ready (supervised)
+**Requires:** ai
+
+### Goal
+
+A section written by the local fallback meets the same bar as a Claude section, or says plainly that it doesn't. On 2026-12-02, 5 of 7 sections fell back. Nearly every factual error the operator found was in those sections: sentences cut off before their citation, a paragraph opening on "This format…" after its lead sentence was dropped, the same story told three times, and filler summary sentences.
+
+### Acceptance Criteria
+
+- [ ] **Truncation:** a sentence that does not end in terminal punctuation before its citation markers is dropped on both writer paths. Fixtures: "noting that he himself had 1,2" and "The Declaration of Independence cited 5,6".
+- [ ] **Dangling opener:** a paragraph whose first sentence opens with a demonstrative referring back ("This format", "These events", "This situation") is dropped when the sentence before it was dropped or there is none.
+- [ ] **Repeats:** within one section, a sentence whose content words overlap ≥ 70% with an earlier sentence is dropped (fixture: the same procurement story told three times).
+- [ ] **Filler:** the banned-filler list gains the summary-sentence patterns "These … highlight/indicate/underscore …", "… will be watching …" and "… a sustained focus on …". Fixtures from the 2026-12-02 edition.
+- [ ] **Banner:** a section written by the local fallback renders a visible "Local draft: not checked by the section writer" note.
+- [ ] **Alert:** when 3 or more sections fall back in one run, the pipeline sends one high-priority notification through the existing notifier, with the count and the main drop reasons.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/validators/rules.py` | Modify | truncation, dangling opener, repeats |
+| `config/banned-phrases.txt` (or the existing filler list) | Modify | summary-sentence patterns |
+| `src/summarizers/writer.py`, `templates/dashboard.html` | Modify | banner, fallback count, alert |
+| `tests/test_fallback_quality.py` | Create | criteria above |
+
+## Feature: relative-time-gate
+
+**Branch:** `feature/relative-time-gate`
+**Depends on:** none
+**Status:** Ready (supervised)
+**Requires:** ai
+
+### Goal
+
+"Today", "tomorrow" and "will" mean the day the brief is read. On 2026-12-02, a pre-vote article produced "Democrats will meet today" for a vote held on 12-01, and a hearing that had already happened was listed as "Tomorrow's focus". Items from 11-03 and 11-24 also got past `freshness-gate` (4 days).
+
+### Acceptance Criteria
+
+- [ ] For each fact, the writer input states the event date relative to the brief date ("yesterday, 2026-12-01", "on 2026-11-03"), never the article's own "today".
+- [ ] Validator (both paths): a sentence that uses "today", "tonight", "tomorrow", "will", "is scheduled to" or "ahead of" for a fact whose `event_date` is before the brief date is dropped. Fixture: the 12-01 caucus vote reported on 12-02.
+- [ ] Facts with no `event_date` are counted in run metadata and logged once per run with the article ids. Fixture: an article published 12-01 about the 11-03 vote yields `event_date` 2026-11-03 and is dropped by `freshness-gate`.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/summarizers/claude_writer.py`, `src/summarizers/local.py` | Modify | relative event dates in the writer input |
+| `src/validators/rules.py` | Modify | tense check |
+| `src/processors/freshness.py` | Modify | missing `event_date` reporting |
+| `tests/test_relative_time.py` | Create | criteria above |
+
+## Feature: non-news-filter
+
+**Branch:** `feature/non-news-filter`
+**Depends on:** none
+**Status:** Ready (supervised)
+**Requires:** ai
+
+### Goal
+
+News sections carry news. On 2026-12-02, Art carried a membership-discount ad, US Politics stitched a history essay into the news, and Crypto carried AI-lab and government-breach stories.
+
+### Acceptance Criteria
+
+- [ ] Extraction records `kind`: one of `news`, `promo`, `opinion`, `essay`. `promo` is routed to `drop`. `opinion` and `essay` are left out of the news sections (`us-politics`, `florida-politics`, `world-news`) and kept, labelled, only where `config/sections.toml` allows them.
+- [ ] Routing fixtures: an AI-lab model release routes to `software-dev`, not `crypto`, whatever the feed's category; a membership discount routes to `drop`.
+- [ ] The signals golden test passes unchanged.
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/extractor.py` (prompt), `src/processors/lanes.py` | Modify | `kind` and routing |
+| `config/sections.toml` | Modify | which sections allow opinion or essay |
+| `tests/test_non_news_filter.py` | Create | criteria above |
