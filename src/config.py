@@ -26,11 +26,14 @@ class OllamaConfig:
     host: str = "http://localhost:11434"
     model: str = "gemma4:e4b"
     # Per-article extraction (structured output)
-    num_ctx: int = 8192
+    num_ctx: int = 10240
     extract_temperature: float = 0.1
     extract_seed: int = 42
     extract_max_words: int = 120
-    extract_num_predict: int = 900
+    # A maximal reply (people, claims with neutral wording, details) is ~2,200 tokens;
+    # at 900, long replies were cut mid-JSON and 17 of 94 articles failed (2026-12-03).
+    # num_ctx grew with it so the article-text budget did not shrink.
+    extract_num_predict: int = 2560
     # Briefing context window: up to READER_MAX_TOTAL articles with details.
     briefing_num_ctx: int = 32768
     chars_per_token: int = 4
@@ -248,11 +251,11 @@ def load_config() -> Config:
         ollama=OllamaConfig(
             host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
             model=os.environ.get("OLLAMA_MODEL", "gemma4:e4b"),
-            num_ctx=int(os.environ.get("OLLAMA_NUM_CTX", "8192")),
+            num_ctx=int(os.environ.get("OLLAMA_NUM_CTX", "10240")),
             extract_temperature=float(os.environ.get("EXTRACT_TEMPERATURE", "0.1")),
             extract_seed=int(os.environ.get("EXTRACT_SEED", "42")),
             extract_max_words=int(os.environ.get("EXTRACT_MAX_WORDS", "120")),
-            extract_num_predict=int(os.environ.get("EXTRACT_NUM_PREDICT", "900")),
+            extract_num_predict=int(os.environ.get("EXTRACT_NUM_PREDICT", "2560")),
             briefing_num_ctx=int(os.environ.get("BRIEFING_NUM_CTX", "32768")),
             chars_per_token=int(os.environ.get("CHARS_PER_TOKEN", "4")),
         ),
