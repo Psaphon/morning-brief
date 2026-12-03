@@ -12,6 +12,8 @@
 * ``repeat``     — content words overlap ≥ 70% with an earlier kept sentence of the section.
 * ``arithmetic`` — a number or date interval of the sentence appears in none of its cited
   extractions, so it was computed, not reported ("four days before", "compared with 37").
+* ``stale_tense`` — a sentence citing only articles whose event is before the brief date
+  uses "today", "tomorrow", "will meet" etc. (word list: ``[stale_tense]`` in the config).
 * ``chrome``     — page-chrome facts (image, video and word counts) in written output.
 
 A failing sentence is dropped, never rewritten. Nothing here calls a model.
@@ -23,8 +25,10 @@ import logging
 import re
 import tomllib
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from datetime import date
 from pathlib import Path
 
+from ..processors.freshness import parse_date
 from ..summarizers.schema import is_page_chrome
 from .grounding import (
     _PARAGRAPH_SPLIT_RE,
@@ -38,7 +42,16 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PATTERNS_PATH = Path(__file__).resolve().parents[2] / "config" / "filler-patterns.toml"
 
-REASONS = ("meta", "truncated", "arithmetic", "chrome", "cutoff", "dangling", "repeat")
+REASONS = (
+    "meta",
+    "truncated",
+    "arithmetic",
+    "chrome",
+    "cutoff",
+    "dangling",
+    "repeat",
+    "stale_tense",
+)
 
 _MARKERS_RE = re.compile(r"(?:\s*\[\[[^\[\]]*\]\])+\s*$")
 _TERMINAL_RE = re.compile(r"[.!?][\"'”’)\]]*$")
@@ -100,6 +113,33 @@ def load_filler_patterns(path: Path = DEFAULT_PATTERNS_PATH) -> list[re.Pattern[
         except re.error as e:
             logger.warning("Skipping bad filler pattern %r in %s: %s", pattern, path, e)
     return compiled
+
+
+def load_stale_tense_words(path: Path = DEFAULT_PATTERNS_PATH) -> list[str]:
+    """The ``[stale_tense]`` word list from *path* (empty if the table is absent)."""
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    words = data.get("stale_tense", {}).get("words", [])
+    return [w for w in words if isinstance(w, str) and w.strip()]
+
+
+def check_stale_tense(
+    sentence: str,
+    event_dates: Sequence[date | str | None],
+    brief_date: date | str | None,
+    words: Iterable[str],
+) -> bool:
+    """True unless *sentence* uses a present/future-tense word for an event already past.
+
+    The sentence fails only when it cites at least one article and every cited article's
+    ``event_date`` is parseable and before *brief_date*. A missing date, a cited article
+    on or after the brief date, no citation or no brief date passes.
+    """
+    brief = parse_date(brief_date)
+    dates = [parse_date(d) for d in event_dates]
+    if brief is None or not dates or any(d is None or d >= brief for d in dates):
+        return True
+    text = sentence.replace("’", "'")
+    return not any(re.search(rf"\b{re.escape(w.strip())}\b", text, re.IGNORECASE) for w in words)
 
 
 def check_meta(sentence: str, patterns: Iterable[re.Pattern[str]]) -> bool:
@@ -215,6 +255,8 @@ def validate_filler(
     patterns: Collection[re.Pattern[str]] | None = None,
     earlier: Sequence[str] = (),
     opens_section: bool = True,
+    event_dates: Sequence[date | str | None] = (),
+    brief_date: date | str | None = None,
 ) -> ValidationResult:
     """Drop meta, truncated, cut-off, dangling, repeated, cross-source and chrome sentences.
 
@@ -222,10 +264,13 @@ def validate_filler(
     defaults to ``config/filler-patterns.toml``, read on each call. For text that is one
     piece of a longer section, *earlier* holds the section's sentences kept so far (for
     the repeat check) and *opens_section* is False unless the piece starts the section or
-    follows a dropped piece (for the dangling check).
+    follows a dropped piece (for the dangling check). *event_dates* are the cited articles'
+    event dates (None for an article without one) and *brief_date* the day the brief is
+    read: together they turn on the stale-tense check.
     """
     if patterns is None:
         patterns = load_filler_patterns()
+    stale_words = load_stale_tense_words() if event_dates and brief_date else []
     sources = [extraction_text(e) for e in extractions]
     result = ValidationResult()
     paragraphs: list[str] = []
@@ -246,6 +291,8 @@ def validate_filler(
                 reason = "dangling"
             elif not check_repeat(sentence, seen):
                 reason = "repeat"
+            elif not check_stale_tense(sentence, event_dates, brief_date, stale_words):
+                reason = "stale_tense"
             elif not check_chrome(sentence):
                 reason = "chrome"
             elif not check_arithmetic(sentence, sources):
@@ -269,7 +316,16 @@ def check_chunk_filler(
     *,
     earlier: Sequence[str] = (),
     opens_section: bool = True,
+    event_dates: Sequence[date | str | None] = (),
+    brief_date: date | str | None = None,
 ) -> str | None:
     """The first failure reason of *text* (one of ``REASONS``), or None."""
-    result = validate_filler(text, extractions, earlier=earlier, opens_section=opens_section)
+    result = validate_filler(
+        text,
+        extractions,
+        earlier=earlier,
+        opens_section=opens_section,
+        event_dates=event_dates,
+        brief_date=brief_date,
+    )
     return result.dropped[0].reason if result.dropped else None

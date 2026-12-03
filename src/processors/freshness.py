@@ -43,6 +43,38 @@ def _parse_event_date(value: Any) -> date | None:
         return None
 
 
+def parse_date(value: Any) -> date | None:
+    """*value* (a ``date`` or an ISO ``YYYY-MM-DD`` string) as a date, or None."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return _parse_event_date(value)
+
+
+def lacks_event_date(extraction: dict[str, Any]) -> bool:
+    """True if *extraction* has no parseable ``event_date`` (``is_fresh`` keeps such facts)."""
+    return _parse_event_date(extraction.get("event_date")) is None
+
+
+def relative_when(event_date: Any, brief_date: Any) -> str | None:
+    """The event date relative to the brief date, for the writer input.
+
+    ``"yesterday (2026-12-01)"``, ``"today (2026-12-02)"``, ``"tomorrow (2026-12-03)"``,
+    ``"2026-11-03 (29 days ago)"``, ``"2026-12-09 (in 7 days)"``. None when either date
+    is missing or unparseable.
+    """
+    event, brief = parse_date(event_date), parse_date(brief_date)
+    if event is None or brief is None:
+        return None
+    delta = (event - brief).days
+    iso = event.isoformat()
+    named = {-1: "yesterday", 0: "today", 1: "tomorrow"}
+    if delta in named:
+        return f"{named[delta]} ({iso})"
+    return f"{iso} ({-delta} days ago)" if delta < 0 else f"{iso} (in {delta} days)"
+
+
 def is_fresh(
     extraction: dict[str, Any],
     article: dict[str, Any],
@@ -71,3 +103,17 @@ def is_fresh(
         article.get("title", "")[:60],
     )
     return False
+
+
+def when_grounding(article: dict[str, Any]) -> str:
+    """The event date as the writers were shown it, plus its long form, for grounding.
+
+    The writer input carries a "When:" line, so a sentence may say "yesterday",
+    "29 days ago" or "November 3"; the grounding check must see the same facts.
+    Empty when the article has no usable dates.
+    """
+    when = relative_when(article.get("event_date"), article.get("brief_date"))
+    event = parse_date(article.get("event_date"))
+    if when is None or event is None:
+        return ""
+    return f"{when} {event.strftime('%B')} {event.day}, {event.year}"

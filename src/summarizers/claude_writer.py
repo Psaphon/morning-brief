@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 
 from ..config import WriterConfig
+from ..processors.freshness import relative_when, when_grounding
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
 from ..validators.rules import check_chunk_filler
@@ -48,6 +49,8 @@ no speculation, no filler.
 marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the \
 ids given. Put the marker after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Write tense from the brief date: past events in past tense; never "today" or "tomorrow" \
+for an event on another date.
 - Report what happened in neutral terms, the same way whoever the subject is. Use the \
 neutral wording of a statement when one is given. Loaded or evaluative words appear only \
 inside a direct quote that names its speaker.
@@ -164,9 +167,15 @@ def prices_configured(config: WriterConfig) -> bool:
 def build_request(config: WriterConfig, section: str, articles: list[dict]) -> dict:
     """The Messages API body for one section: extractions only, nothing else."""
     lines = [f"Section: {section}", ""]
+    brief_date = next((a["brief_date"] for a in articles if a.get("brief_date")), None)
+    if brief_date:
+        lines.insert(1, f"Brief date: {brief_date}")
     for article in articles:
         lines.append(f"[{article['id']}] {article.get('title', '')}")
         lines.append(f"Source: {article.get('source', '')}")
+        when = relative_when(article.get("event_date"), article.get("brief_date"))
+        if when:
+            lines.append(f"When: {when}")
         lines.append(f"What happened: {article['summary']}")
         details = article.get("details") or []
         if details:
@@ -285,6 +294,7 @@ def grounding_text(article: dict) -> str:
     ungrounded names and sent 5 of 7 sections to the local fallback (2026-12-01/02).
     """
     parts = [article.get("title", ""), article.get("source", ""), _briefing_text(article)]
+    parts.append(when_grounding(article))
     parts.extend(f"{p.name} {p.role}" for p in people_from(article.get("people")))
     for c in claims_from(article.get("claims")):
         parts.extend([c.speaker, c.subject, c.text, c.neutral])
@@ -391,6 +401,15 @@ def _chunk_failure(
             [sources[i] for i in ids if isinstance(i, int)],
             earlier=earlier,
             opens_section=opens_section,
+            event_dates=[(by_id or {}).get(i, {}).get("event_date") for i in ids if i in sources],
+            brief_date=next(
+                (
+                    a["brief_date"]
+                    for i in ids
+                    if (a := (by_id or {}).get(i)) and a.get("brief_date")
+                ),
+                None,
+            ),
         )
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])

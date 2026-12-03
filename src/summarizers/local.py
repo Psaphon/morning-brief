@@ -19,7 +19,7 @@ import httpx
 
 from ..config import OllamaConfig
 from ..http import make_client
-from ..processors.freshness import exclude_teasers
+from ..processors.freshness import exclude_teasers, relative_when, when_grounding
 from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
@@ -615,6 +615,8 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "- source_article_ids lists the bracketed article IDs that informed that segment.\n"
         "- Total text across all segments: 500-1000 words.\n"
         "- Do not editorialize or speculate. Stick to what the summaries say.\n"
+        "- Write tense from the brief date: past events in past tense; never 'today' or "
+        "'tomorrow' for an event on another date.\n"
         "- On the first mention of a person, give their role as the summaries state it. "
         "If no role is given, leave the person out.\n"
         "- Keep quotes and said-statements attached to their speaker; never give a "
@@ -644,16 +646,26 @@ def _briefing_text(article: dict) -> str:
     return " ".join([article["summary"], *(article.get("details") or [])])
 
 
-def with_details(db: Database, articles: list[dict]) -> list[dict]:
+def with_details(db: Database, articles: list[dict], brief_date: str | None = None) -> list[dict]:
     """Copies of *articles* carrying their stored ``details`` (read from ``extractions``).
 
-    Only articles that feed the briefing are looked up.
+    Each copy also carries its extraction's ``event_date`` and the *brief_date* (the day
+    the brief is read, ``YYYY-MM-DD``; set once by the caller) so the writers can state
+    event dates relative to it. Only articles that feed the briefing are looked up.
     """
     ids = [a["id"] for a in _briefing_articles(articles)]
     details = db.get_extraction_details(ids)
     attribution = db.get_extraction_attribution(ids)
+    event_dates = db.get_extraction_event_dates(ids)
     return [
-        {**a, "details": details.get(a["id"], []), **attribution.get(a["id"], {})} for a in articles
+        {
+            **a,
+            "details": details.get(a["id"], []),
+            **attribution.get(a["id"], {}),
+            "event_date": event_dates.get(a["id"]),
+            "brief_date": brief_date,
+        }
+        for a in articles
     ]
 
 
@@ -662,7 +674,11 @@ def _briefing_summaries(articles: list[dict]) -> dict[str, list[tuple[int, str]]
     by_category: dict[str, list[tuple[int, str]]] = {}
     for article in _briefing_articles(articles):
         cat = article.get("category", "General")
-        by_category.setdefault(cat, []).append((article["id"], _briefing_text(article)))
+        text = _briefing_text(article)
+        when = relative_when(article.get("event_date"), article.get("brief_date"))
+        if when:
+            text = f"(When: {when}) {text}"
+        by_category.setdefault(cat, []).append((article["id"], text))
     return by_category
 
 
@@ -694,9 +710,21 @@ def _apply_tone(text: str, section: str | None, cited: list[dict], validator: Va
     return text if validator.mode == "warn" else result.text
 
 
-def _apply_filler(text: str, cited_sources: list[str], validator: ValidatorRun) -> str:
-    """*text* without meta, truncated, cross-source and page-chrome sentences (warn: kept)."""
-    result = validate_filler(text, cited_sources)
+def _apply_filler(
+    text: str, cited_sources: list[str], validator: ValidatorRun, cited: list[dict] | None = None
+) -> str:
+    """*text* without meta, truncated, stale-tense, cross-source and chrome sentences.
+
+    *cited* are the articles the text cites; their ``event_date`` and ``brief_date`` turn on
+    the stale-tense check. Warn mode logs and keeps the dropped sentences.
+    """
+    cited = cited or []
+    result = validate_filler(
+        text,
+        cited_sources,
+        event_dates=[a.get("event_date") for a in cited],
+        brief_date=next((a["brief_date"] for a in cited if a.get("brief_date")), None),
+    )
     for item in result.dropped:
         logger.info("Filler check (%s) on briefing sentence: %s", item.reason, item.sentence)
     return text if validator.mode == "warn" else result.text
@@ -722,7 +750,8 @@ def validate_briefing(
         return rendered, segment_map_json
 
     sources = {
-        a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}" for a in _briefing_articles(articles)
+        a["id"]: f"{a.get('title', '')}\n{_briefing_text(a)}\n{when_grounding(a)}"
+        for a in _briefing_articles(articles)
     }
     everything = "\n".join(sources.values())
 
@@ -740,7 +769,12 @@ def validate_briefing(
         if text:
             text = _apply_tone(text, section, [by_id[i] for i in cited if i in by_id], validator)
         if text:
-            text = _apply_filler(text, [sources[i] for i in cited], validator)
+            text = _apply_filler(
+                text,
+                [sources[i] for i in cited],
+                validator,
+                [by_id[i] for i in cited if i in by_id],
+            )
         if text:
             kept.append({**seg, "text": text})
     if not kept:
@@ -834,7 +868,7 @@ async def generate_daily_briefing(
         logger.info("Daily briefing already exists for %s, reusing", today)
         return existing["content"]
 
-    articles = with_details(db, db.get_todays_articles())
+    articles = with_details(db, db.get_todays_articles(), today)
     summaries_by_category = _briefing_summaries(articles)
 
     if not summaries_by_category:
