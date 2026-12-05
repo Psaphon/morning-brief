@@ -772,3 +772,26 @@ def test_compose_reads_optional_host_writer_env():
     entry = next(e for e in env_files if isinstance(e, dict) and "writer.env" in e["path"])
     assert entry["path"] == "${HOME}/.config/morning-brief/writer.env"
     assert entry["required"] is False
+
+
+def test_check_section_carries_a_role_into_later_chunks():
+    # 2026-12-05: "President <name> said" in one chunk, "<surname> defended" in the next;
+    # the second chunk was dropped as no_role although the reader had the role already.
+    article = {
+        "id": 10,
+        "title": "Museum opens a new wing",
+        "source": "Example Wire",
+        "summary": "Ines Varo, the museum director, opened the new wing on Friday. "
+        "The wing shows river paintings through May.",
+        "details": [],
+        "people": [{"name": "Ines Varo", "role": ""}],
+        "claims": [],
+    }
+    text = (
+        "Ines Varo, the museum director, opened the new wing on Friday. [[10]] "
+        "Varo's new wing shows river paintings through May. [[10]]"
+    )
+    run = WriterRun()
+    draft = check_section(text, [article], WriterConfig(), ValidatorRun(), run, "Art")
+    assert not any(run.dropped.values()), run.dropped
+    assert draft is not None and "through May" in draft.text

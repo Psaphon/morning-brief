@@ -5,9 +5,14 @@ Two checks on every written sentence, matched in code against the extraction's
 
 * ``misattribution`` — the sentence restates a claim but gives it to the wrong person:
   it names the claim's speaker alone for a statement about someone else, leaves the
-  speaker out, or puts another known person in the speaker's place.
+  speaker out, or puts another known person in the speaker's place. "Someone else" is
+  a known person; a claim whose subject is a topic ("noncitizen voting") needs only
+  its speaker.
 * ``no_role`` — the sentence names a person who has no role, neither in ``people`` nor
-  in the sentence itself ("Tom Reed, the former governor, ..." or "Gov. Tom Reed ...").
+  in the sentence itself ("Tom Reed, the former governor, ..." or "Gov. Tom Reed ..."),
+  nor in an earlier kept sentence of this text or of an earlier kept chunk. The writer
+  gives a role on first mention only, so "Reed left ..." after "Gov. Tom Reed said ..."
+  passes.
 
 A failing sentence is dropped, never rewritten. Roles come from the article through
 local extraction; nothing is looked up.
@@ -173,9 +178,13 @@ def check_misattribution(
 
     Only attributed claims (a speaker is known) are checked. A restated claim fails when
     the sentence leaves out the speaker, credits someone else, or, for a statement about
-    another person, names the speaker without the subject.
+    another person, names the speaker without the subject. The subject counts as another
+    person only when it is in *people* or speaks in another claim; extraction also puts
+    topics there ("developers", "noncitizen voting"), which no sentence has to name.
     """
+    people = list(people)
     claims = [c for c in claims if c.speaker]
+    known = [p.name for p in people] + [c.speaker for c in claims]
     names = {p.name for p in people} | {n for c in claims for n in (c.speaker, c.subject) if n}
     for claim in claims:
         if not _restates(sentence, claim, [claim.speaker, claim.subject]):
@@ -187,7 +196,11 @@ def check_misattribution(
         credited = _sentence_speaker(sentence, spans)
         if credited is not None and not _same_person(credited, claim.speaker):
             return False
-        about_other = claim.subject and not _same_person(claim.subject, claim.speaker)
+        about_other = (
+            claim.subject
+            and not _same_person(claim.subject, claim.speaker)
+            and any(_same_person(claim.subject, k) for k in known)
+        )
         if about_other and not any(_same_person(n, claim.subject) for n in spans):
             return False
     return True
@@ -202,21 +215,33 @@ def _has_role_in_sentence(sentence: str, name: str) -> bool:
     return False
 
 
-def check_roles(sentence: str, people: Iterable[Person]) -> bool:
-    """True if every known person named in *sentence* has a role in ``people`` or the sentence."""
+def check_roles(sentence: str, people: Iterable[Person], introduced: Iterable[str] = ()) -> bool:
+    """True if every known person named in *sentence* has a role.
+
+    The role may come from ``people``, the sentence itself, or an earlier sentence that
+    gave it (*introduced*: names whose role an earlier kept sentence stated).
+    """
+    introduced = set(introduced)
     for person in people:
-        if person.role.strip() or not _mentions(sentence, person.name):
+        if person.role.strip() or person.name in introduced:
+            continue
+        if not _mentions(sentence, person.name):
             continue
         if not _has_role_in_sentence(sentence, person.name):
             return False
     return True
 
 
-def first_failure(sentence: str, people: list[Person], claims: list[Claim]) -> str | None:
+def first_failure(
+    sentence: str,
+    people: list[Person],
+    claims: list[Claim],
+    introduced: Iterable[str] = (),
+) -> str | None:
     """The first failing check's reason (one of ``REASONS``), or None."""
     if not check_misattribution(sentence, claims, people):
         return "misattribution"
-    if not check_roles(sentence, people):
+    if not check_roles(sentence, people, introduced):
         return "no_role"
     return None
 
@@ -225,10 +250,13 @@ def validate_attribution(
     text: str,
     people: Iterable[Mapping] | Iterable[Person] | None,
     claims: Iterable[Mapping] | Iterable[Claim] | None,
+    earlier: Iterable[str] = (),
 ) -> ValidationResult:
     """Check each sentence of *text*; drop those that misattribute or name someone roleless.
 
     *people* and *claims* are extraction dicts or ``Person`` / ``Claim`` objects.
+    *earlier* is text the reader has already seen in this section (kept chunks): a role
+    given there covers later mentions here.
     """
     people_list = [p for p in (people or ()) if isinstance(p, Person)] + people_from(
         [p for p in (people or ()) if not isinstance(p, Person)]
@@ -238,13 +266,24 @@ def validate_attribution(
     )
     result = ValidationResult()
     paragraphs: list[str] = []
+    introduced = {
+        p.name
+        for prior in earlier
+        for sentence in _split(prior)
+        for p in people_list
+        if _has_role_in_sentence(sentence, p.name)
+    }
     for paragraph in _PARAGRAPH_SPLIT_RE.split(text):
         kept_here: list[str] = []
         for sentence in _split(paragraph):
-            reason = first_failure(sentence, people_list, claim_list)
+            reason = first_failure(sentence, people_list, claim_list, introduced)
             if reason is None:
                 kept_here.append(sentence)
                 result.kept.append(sentence)
+                # Only a kept sentence introduces: a dropped one never reaches the reader.
+                introduced |= {
+                    p.name for p in people_list if _has_role_in_sentence(sentence, p.name)
+                }
             else:
                 result.dropped.append(DroppedSentence(sentence, reason))
         if kept_here:
@@ -257,7 +296,8 @@ def check_chunk_attribution(
     text: str,
     people: Iterable[Mapping] | Iterable[Person] | None,
     claims: Iterable[Mapping] | Iterable[Claim] | None,
+    earlier: Iterable[str] = (),
 ) -> str | None:
     """The first failure reason of *text*, or None when every sentence passes."""
-    result = validate_attribution(text, people, claims)
+    result = validate_attribution(text, people, claims, earlier)
     return result.dropped[0].reason if result.dropped else None
