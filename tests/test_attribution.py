@@ -198,3 +198,89 @@ def test_rendered_fixture_page_shows_roles_on_first_mention(fx):
         ],
     )
     assert "Maria Alvarez, the Senate minority leader" in html
+
+
+# --- regressions from the 2026-12-05 brief (fictional names) -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("sentence", "claim"),
+    [
+        (
+            "Ana Ruiz and Ben Cole said that in Harbor, the new model powers voice mode "
+            "across the desktop app and CLI.",
+            {
+                "text": "In Harbor, the new model powers voice mode across the desktop app "
+                "and CLI.",
+                "speaker": "Ruiz and Cole",
+                "subject": "developers",
+                "kind": "stated",
+            },
+        ),
+        (
+            "The County Attorney's Office for the Northern District said it remains an "
+            "active investigation.",
+            {
+                "text": "this remains an active investigation",
+                "speaker": "County Attorney’s Office for the Northern District",
+                "subject": "noncitizen voting",
+                "kind": "stated",
+            },
+        ),
+    ],
+)
+def test_topic_subject_does_not_have_to_be_named(sentence, claim):
+    """A subject that is a topic, not a known person, only needs its speaker credited."""
+    assert check_chunk_attribution(sentence, [], [claim]) is None
+
+
+def test_subject_who_is_a_known_person_must_still_be_named(fx):
+    claim = {
+        "text": "the plan left the rainy-day fund empty",
+        "speaker": "Maria Alvarez",
+        "subject": "Tom Reed",
+        "kind": "reported",
+    }
+    people = [
+        {"name": "Maria Alvarez", "role": "Senate minority leader"},
+        {"name": "Tom Reed", "role": "former governor"},
+    ]
+    sentence = "Alvarez said the plan left the rainy-day fund empty."
+    assert check_chunk_attribution(sentence, people, [claim]) == "misattribution"
+
+
+def test_role_given_on_first_mention_covers_later_sentences():
+    people = [{"name": "Dana Holt", "role": ""}]
+    text = (
+        'President Dana Holt said he saw "nothing criminal" in the hearing. '
+        "At a defense forum on Friday, Holt defended the trade deal."
+    )
+    result = validate_attribution(text, people, [])
+    assert result.dropped == []
+    assert len(result.kept) == 2
+
+
+def test_role_from_a_dropped_sentence_does_not_carry_forward(fx):
+    """A sentence the reader never sees cannot introduce anyone."""
+    people = [*fx["people"], {"name": "Dana Holt", "role": ""}]
+    text = f"{fx['misattributed']} Holt, the board chair, agreed. Holt left early."
+    result = validate_attribution(text, people, fx["claims"])
+    assert [d.reason for d in result.dropped] == ["misattribution"]
+    assert result.kept == ["Holt, the board chair, agreed.", "Holt left early."]
+
+
+def test_role_is_not_carried_into_an_earlier_sentence():
+    people = [{"name": "Dana Holt", "role": ""}]
+    text = "Holt defended the trade deal. President Dana Holt spoke on Friday."
+    result = validate_attribution(text, people, [])
+    assert [d.reason for d in result.dropped] == ["no_role"]
+    assert result.kept == ["President Dana Holt spoke on Friday."]
+
+
+def test_role_from_an_earlier_kept_chunk_covers_this_chunk():
+    """The writer splits a section into chunks; a role on first mention spans them."""
+    people = [{"name": "Dana Holt", "role": ""}]
+    earlier = ['President Dana Holt said he saw "nothing criminal" in the hearing.']
+    chunk = "At a defense forum on Friday, Holt defended the trade deal."
+    assert check_chunk_attribution(chunk, people, [], earlier) is None
+    assert check_chunk_attribution(chunk, people, []) == "no_role"

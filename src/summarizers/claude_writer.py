@@ -338,7 +338,7 @@ def check_section(
         else:
             dropped += 1
             run.dropped[reason] = run.dropped.get(reason, 0) + 1
-            logger.info("Writer dropped a chunk (%s): %s", reason, body.strip()[:120])
+            logger.info("Writer dropped a chunk (%s): %s", reason, body.strip()[:400])
     total = len(chunks)
     if not kept or dropped / total > config.max_drop_share:
         logger.warning(
@@ -383,6 +383,7 @@ def _chunk_failure(
             body,
             [p for a in cited for p in a.get("people") or ()],
             [c for a in cited for c in a.get("claims") or ()],
+            earlier,
         )
     if reason is None:
         reason = check_chunk_tone(
