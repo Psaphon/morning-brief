@@ -219,6 +219,11 @@ class Config:
     # For the stack (src/fetchers/releases.py): repo list, and lines shown (0 turns it off)
     stack_releases_file: Path = Path("config/stack-releases.toml")
     stack_releases_max: int = 8
+    # Flags for a downstream triage tool (processors/flags.py): the shared directory
+    # (MORNING_BRIEF_LINK_DIR; unset means no link-directory files and no flag output)
+    # and the most flags written per run (FLAGS_PER_RUN; 0 turns flagging off).
+    link_dir: Path | None = None
+    flags_per_run: int = 5
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -378,6 +383,8 @@ def load_config() -> Config:
             os.environ.get("STACK_RELEASES_FILE", "").strip() or "config/stack-releases.toml"
         ),
         stack_releases_max=_int_env("STACK_RELEASES_MAX", 8),
+        link_dir=Path(v) if (v := os.environ.get("MORNING_BRIEF_LINK_DIR", "").strip()) else None,
+        flags_per_run=_int_env("FLAGS_PER_RUN", 5),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],
