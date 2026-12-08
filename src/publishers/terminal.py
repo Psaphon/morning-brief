@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..processors.lanes import section_titles as load_section_titles
-from .html import art_block, dates_ahead_view
+from .html import art_block, dates_ahead_view, stack_view
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +44,14 @@ def render_terminal(
     max_articles_per_category: int = 5,
     section_titles: dict[str, str] | None = None,
     dates_ahead: list[dict[str, Any]] | None = None,
+    stack: list[dict[str, Any]] | None = None,
 ) -> None:
     """Render the briefing to the terminal using Rich.
 
     *section_titles* (section name -> reader title) title the category panels; None
     loads them from ``config/sections.toml``. Articles keep the name as their category.
-    *dates_ahead* entries are listed after the sections; none hides the panel.
+    *dates_ahead* entries are listed after the sections, then the *stack* release lines;
+    none hides each panel.
     """
     if section_titles is None:
         section_titles = load_section_titles()
@@ -160,6 +162,22 @@ def render_terminal(
             lines.append(f"[bold]{escape(e['label'])}[/bold] — {escape(e['text'])}{source}")
         console.print(
             Panel("\n".join(lines), title="[bold]Dates ahead[/bold]", border_style="cyan")
+        )
+        console.print()
+
+    stack_lines = stack_view(stack)
+    if stack_lines:
+        lines = []
+        for s in stack_lines:
+            mark = " [bold red]security[/bold red]" if s["security"] else ""
+            more = f" [dim]+{s['more']} more[/dim]" if s["more"] else ""
+            text = f" — {escape(s['highlight'])}" if s["highlight"] else ""
+            lines.append(
+                f"[bold]{escape(s['name'])}[/bold] {escape(s['version'])}{mark}{more}{text}"
+                f" [dim]{escape(s['age'])}[/dim]"
+            )
+        console.print(
+            Panel("\n".join(lines), title="[bold]For the stack[/bold]", border_style="magenta")
         )
         console.print()
 

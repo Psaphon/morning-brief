@@ -1052,7 +1052,7 @@ Build a "Dates ahead" list in code from confirmed event dates in the extractions
 
 **Branch:** `feature/stack-feeds`
 **Depends on:** signals-golden-test
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
@@ -1061,27 +1061,45 @@ Fetch sources relevant to the tools this fleet runs, and show them in the brief,
 
 ### Acceptance Criteria
 
-- [ ] `docs/FEEDS.md` tables gain an optional `Signals` column (`yes`/`no`, default `yes` when the column or cell is absent). `parse_feeds_md` returns it, and existing tables parse unchanged.
-- [ ] Articles from `Signals = no` feeds are stored, summarized and shown, but excluded from the scorer's and `emit_signals`' input.
-- [ ] Golden test: a `Signals = no` fixture article that matches a ticker alias leaves the signals output byte-identical. The same article on a `Signals = yes` feed changes it (liveness check).
-- [ ] A new `FEEDS.md` section, "For the stack", becomes category `stack` with display name "For the stack". Its seed feeds all have `Signals = no`: GitHub release Atom feeds for ollama/ollama, anthropics/claude-code, tailscale/tailscale, binwiederhier/ntfy, astral-sh/ruff and comfyanonymous/ComfyUI; the Cloudflare blog; the Ollama blog; the Hacker News front page (with a high `min_interest` once `interest-filter` exists).
-- [ ] The signals golden test passes unchanged, apart from the new liveness fixture.
+- [x] Feed lanes replace the planned `Signals` column: the Cloudflare Blog (`https://blog.cloudflare.com/rss/`) and Ollama Blog (`https://ollama.com/blog/rss.xml`) are `docs/FEEDS.md` software feeds with `lanes = ["reader"]`, so they are shown but kept out of scoring and signals. No column and no section were added; Hacker News stays as it was.
+- [x] Old blog entries: an entry is "today's" when it is first stored, so a new feed's whole backlog would arrive as news. The two stack blogs set `max_age_days = 3` in `config/feed_lanes.toml`; other feeds are unchanged.
+- [x] `src/fetchers/releases.py` (no model calls) reads `[[repo]]` entries (`repo`, optional `name`, `major_minor_only`) from `config/stack-releases.toml` (`STACK_RELEASES_FILE`), seeded with ollama/ollama, anthropics/claude-code (`major_minor_only`), tailscale/tailscale, binwiederhier/ntfy, astral-sh/ruff and comfyanonymous/ComfyUI. `STACK_RELEASES_MAX` (8) caps the lines; 0 turns it off and nothing is fetched.
+- [x] Each `releases.atom` is fetched concurrently with the other feeds: 15 s and 2 MB per repo, https to github.com only, redirects followed only within github.com (a renamed repo works; another host is never contacted). Invalid XML, a status error, an oversized body or a timeout fails that repo alone.
+- [x] New means published after the repo's last shown release (table `stack_releases`) and at most 3 days old; a repo's first run shows only the last 24 hours. Several new releases are one line with the newest version and "+N more".
+- [x] Prerelease tags (`rc`, `beta`, `alpha`, `dev`, `pre`, `nightly`) are skipped; `v1.2.3`, `1.2.3` and `name-v1.2.3` all parse; `major_minor_only` skips patch releases unless they are security releases.
+- [x] Notes mentioning CVE-…, GHSA-…, "security fix(es)", "security release", "vulnerability" or "vulnerabilities" mark the line `security`: it sorts first and is never skipped or cut by the cap.
+- [x] One highlight per line: the first useful bullet or sentence (for security, the matching one), plain text of at most 20 words. Headings, "What's Changed", contributor lines, changelog pointers, bare links, version bumps, `<script>`/`<style>` and PR references are skipped. No highlight is fine.
+- [x] The state is saved only after the page and terminal output are built; a failed run saves nothing. A same-day re-run compares against the state from before today and shows the same list. Every fetched repo gets a row; failed repos are untouched; a line cut by the cap is not recorded as shown.
+- [x] A "For the stack" block after Dates ahead, on the page and the terminal: name, linked version, security mark, "+N more", highlight, age. Hidden when empty. Text is escaped (Rich markup too); links are http(s) only.
+- [x] Releases are never stored as articles, so signals, stories, Reading, Dates ahead and interest flags never see them. A pipeline run with releases leaves the signals golden output unchanged and makes no extra generate calls.
+- [x] Liveness check using lanes: a reader-only fixture article that matches a ticker alias leaves the signals output equal to the golden file; the same article in the signals lane changes it.
+- [x] The signals golden test passes unchanged.
+- [x] `last_run.json` gains `releases: {repos, failed, shown, security}`. README documents the settings.
 - [ ] [HUMAN] The PM verifies each feed URL on hub and confirms the first run fetches them.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `docs/FEEDS.md` | Modify | `Signals` column, "For the stack" section |
-| `src/fetchers/rss.py` | Modify | Parse `Signals` |
-| `src/main.py` | Modify | Keep `Signals = no` articles out of scoring and signals |
-| `tests/` | Modify | Parser, golden test, liveness fixture |
+| `src/fetchers/releases.py` | Create | Repo list, capped github.com-only fetch, tag rules, security mark, highlights, selection, state |
+| `config/stack-releases.toml` | Create | The six seed repos |
+| `src/db.py` | Modify | `stack_releases` table (created on old databases too) |
+| `src/config.py` | Modify | `STACK_RELEASES_FILE`, `STACK_RELEASES_MAX` |
+| `src/main.py` | Modify | Fetch with the feeds, build after Dates ahead, save state after the page is built, `last_run.json` |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | "For the stack" block |
+| `src/publishers/terminal.py` | Modify | "For the stack" panel |
+| `docs/FEEDS.md`, `config/feed_lanes.toml` | Modify | Cloudflare and Ollama blogs, reader lane only |
+| `README.md` | Modify | The settings |
+| `tests/test_stack_releases.py` | Create | Every rule above, the lanes liveness check and pipeline runs with the Ollama stub |
 
 ### Key Decisions
 
 - atrade boundary exception: this adds feeds, but the signals output must stay byte-identical for them; the golden test proves it.
+- **Releases are not articles.** Release notes are not news; the local model would cost GPU time for poor text, so lines are built in code and kept in their own table.
+- **Lanes, not a `Signals` column.** `lanes = ["reader"]` already keeps a feed out of scoring and signals.
+- **github.com only, redirects checked hop by hop.** The fetch never follows a redirect off github.com or to plain http.
 
 ## Feature: radar-flags
 

@@ -117,6 +117,33 @@ def dates_ahead_view(entries: list[dict[str, Any]] | None) -> list[dict[str, Any
         return []
 
 
+def stack_view(lines: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """For the stack lines ready to render: plain strings, an http(s) release link or "".
+
+    Text is escaped by the template (and by Rich's ``escape`` in the terminal). Never
+    raises: on any error the block is left out (logged) and the page still renders.
+    """
+    try:
+        out = []
+        for line in lines or []:
+            more = line.get("more")
+            out.append(
+                {
+                    "name": str(line.get("name") or line.get("repo") or ""),
+                    "version": str(line.get("version") or ""),
+                    "url": _http_url(line.get("url")),
+                    "security": bool(line.get("security")),
+                    "highlight": str(line.get("highlight") or ""),
+                    "age": str(line.get("age") or ""),
+                    "more": more if isinstance(more, int) and more > 0 else 0,
+                }
+            )
+        return out
+    except Exception:
+        logger.exception("For the stack could not be rendered; the page is built without it")
+        return []
+
+
 # Art of the day: the image is a hosted file next to the page, never a museum URL; the
 # credit links only to the two museums' object pages.
 ART_FILE_RE = re.compile(r"^art-[0-9a-f]{12}\.jpg$")
@@ -434,6 +461,7 @@ def render_dashboard(
     show_headlines: bool = True,
     section_titles: dict[str, str] | None = None,
     dates_ahead: list[dict[str, Any]] | None = None,
+    stack: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render the HTML dashboard.
 
@@ -465,6 +493,8 @@ def render_dashboard(
             them from the section file.
         dates_ahead: Dates-ahead entries (``processors.dates_ahead.load``), shown as a
             compact list after the written sections. None or empty hides the list.
+        stack: For the stack release lines (``fetchers.releases.build``), shown after
+            Dates ahead. None or empty hides the block.
     """
     titles = load_section_titles() if section_titles is None else section_titles
     env = Environment(
@@ -559,6 +589,7 @@ def render_dashboard(
         contact_email=contact_email.strip(),
         reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],
         dates_ahead=dates_ahead_view(dates_ahead),
+        stack=stack_view(stack),
     )
 
     if output_path:

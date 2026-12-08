@@ -44,6 +44,7 @@ class FeedLanes:
     feeds: dict[str, frozenset[str]] = field(default_factory=dict)
     extra_feeds: list[dict[str, str]] = field(default_factory=list)
     kinds: dict[str, str] = field(default_factory=dict)
+    max_age_days: dict[str, int] = field(default_factory=dict)
 
     def lanes_for(self, source: str) -> frozenset[str]:
         return self.feeds.get(source, self.default)
@@ -204,6 +205,12 @@ def _parse_kind(value: Any, where: str) -> str:
     return value
 
 
+def _parse_max_age(value: Any, where: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise ValueError(f"{where}: max_age_days must be a whole number of days, 1 or more")
+    return value
+
+
 def _read(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as fh:
@@ -227,8 +234,11 @@ def load_feed_lanes(path: Path = DEFAULT_LANES_PATH, overlay: Path | None = None
     )
     feeds: dict[str, frozenset[str]] = {}
     kinds: dict[str, str] = {}
+    max_age: dict[str, int] = {}
     for name, entry in _entries(data, path).items():
         where = f"{path}: feed {name!r}"
+        if "max_age_days" in entry:
+            max_age[name] = _parse_max_age(entry["max_age_days"], where)
         if "kind" in entry:
             kinds[name] = _parse_kind(entry["kind"], where)
         if "lanes" in entry or "kind" not in entry:
@@ -267,7 +277,9 @@ def load_feed_lanes(path: Path = DEFAULT_LANES_PATH, overlay: Path | None = None
                 else:
                     raise ValueError(f"{where}: lanes must be a non-empty list, got None")
 
-    return FeedLanes(default=default, feeds=feeds, extra_feeds=extra, kinds=kinds)
+    return FeedLanes(
+        default=default, feeds=feeds, extra_feeds=extra, kinds=kinds, max_age_days=max_age
+    )
 
 
 def load_lanes_for_run(overlay: Path | None, path: Path = DEFAULT_LANES_PATH) -> FeedLanes:
