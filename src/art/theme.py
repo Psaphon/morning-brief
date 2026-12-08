@@ -100,10 +100,19 @@ def build_theme_request(config: WriterConfig, texts: list[str], today: str) -> d
     }
 
 
+_FENCE = re.compile(r"```(?:json)?\s*\n(.*?)\n?\s*```", re.DOTALL)
+
+
 def _strict_object(text: str, keys: set[str]) -> dict | None:
-    """The reply as a JSON object with exactly *keys*, or None. No text around it."""
+    """The reply as a JSON object with exactly *keys*, or None.
+
+    One code fence around the object is fine (models often add it); other text is not.
+    """
+    text = text.strip()
+    if fenced := _FENCE.fullmatch(text):
+        text = fenced.group(1)
     try:
-        data = json.loads(text.strip())
+        data = json.loads(text)
     except (json.JSONDecodeError, ValueError):
         return None
     if not isinstance(data, dict) or set(data) != keys:
@@ -141,9 +150,15 @@ def _name_tokens(names: Iterable[str]) -> set[str]:
     return tokens
 
 
-def _names_in(text: str, tokens: set[str]) -> bool:
-    words = {w.lower().replace("’", "'") for w in re.findall(r"[^\W\d_][\w'’-]*", text)}
-    return bool(words & tokens)
+def _names_in(text: str, people: Collection[str]) -> bool:
+    """True if *text* uses a surname from *people* in any case, or another name capitalised.
+
+    Lowercase first names are left alone: "grace" and "will" are everyday words too.
+    """
+    surnames = _name_tokens(p.split()[-1] for p in people if p and p.split())
+    words = [w.replace("’", "'") for w in re.findall(r"[^\W\d_][\w'’-]*", text)]
+    capitalised = {w.lower() for w in words if w[0].isupper()}
+    return bool({w.lower() for w in words} & surnames or capitalised & _name_tokens(people))
 
 
 def check_theme(theme: Theme, people: Collection[str]) -> str | None:
@@ -154,8 +169,7 @@ def check_theme(theme: Theme, people: Collection[str]) -> str | None:
         return f"theme over {THEME_MAX_WORDS} words"
     if re.search(r"\d", theme.theme) or any(re.search(r"\d", t) for t in theme.search_terms):
         return "theme has digits"
-    tokens = _name_tokens(people)
-    if _names_in(theme.theme, tokens) or any(_names_in(t, tokens) for t in theme.search_terms):
+    if any(_names_in(text, people) for text in (theme.theme, *theme.search_terms)):
         return "theme names a person in the news"
     return None
 

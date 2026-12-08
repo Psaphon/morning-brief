@@ -352,7 +352,8 @@ def test_parse_theme_is_strict():
     )
     good = json.loads(_theme_reply())
     assert parse_theme("Here it is: " + _theme_reply()) is None
-    assert parse_theme("```json\n" + _theme_reply() + "\n```") is None
+    assert parse_theme("```json\n" + _theme_reply() + "\n```") == parse_theme(_theme_reply())
+    assert parse_theme("Sure:\n```json\n" + _theme_reply() + "\n```") is None
     assert parse_theme(json.dumps({**good, "extra": 1})) is None
     assert parse_theme(json.dumps({**good, "search_terms": ["lantern", "boat"]})) is None
     assert parse_theme(json.dumps({**good, "search_terms": ["a b c d", "x", "y"]})) is None
@@ -734,8 +735,15 @@ async def test_note_with_invented_date_is_dropped(tmp_path, db, creds):
     art, run = await _run(_config(tmp_path), db, stub)
     assert run.status == "themed" and run.calls == 2
     assert art["note"] == "" and art["theme"]
-    first = (await _first_candidate())["id"]
-    assert f"{art['museum']}:{art['object_id']}" == first
+    assert (await _first_candidate())["id"] != "aic:3"
+    assert f"{art['museum']}:{art['object_id']}" == "aic:3"  # the pick stands
+
+
+def test_everyday_words_that_are_also_first_names_are_allowed():
+    theme = Theme("a moment of grace", "", ["lantern", "boat", "snow"])
+    assert check_theme(theme, ["Grace Larkspur"]) is None
+    named = Theme("waiting for Grace", "", ["lantern", "boat", "snow"])
+    assert check_theme(named, ["Grace Larkspur"]) == "theme names a person in the news"
 
 
 async def _first_candidate() -> dict:

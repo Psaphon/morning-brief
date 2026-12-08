@@ -2,7 +2,7 @@
 
 * **themed**: with the Claude writer available, a theme call reads today's written
   sections, both museums are searched for its terms, and a second call picks a work
-  and writes a note. A failed note is dropped and the first candidate is shown with the
+  and writes a note. A failed note is dropped and the picked work is shown with the
   theme. Each call is preceded by the monthly spend-cap check; at most
   ``MAX_CALLS_PER_DAY`` calls a day, no retries.
 * **plain**: otherwise (local writer, no key, cap reached, no valid theme, no candidate)
@@ -239,8 +239,8 @@ async def _themed(
             if problem is None:
                 note = picked[1]
             else:
+                # The pick still stands: it was chosen for the theme.
                 logger.warning("Art: note dropped (%s): %s", problem, picked[1][:300])
-                chosen, note = candidates[0], None
 
     order = [chosen] + [c for c in candidates if c is not chosen]
     hosted = await _host_first(client, config, order)
