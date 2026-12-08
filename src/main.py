@@ -380,7 +380,9 @@ async def run_pipeline() -> None:
         stack_run = ReleasesRun()
         async with make_client() as client:
             releases_task = _fetch_stack_releases(config, stack_run)
-            rss_task = fetch_all_feeds(config.feeds_path, lanes.extra_feeds, lanes.kinds)
+            rss_task = fetch_all_feeds(
+                config.feeds_path, lanes.extra_feeds, lanes.kinds, lanes.max_age_days
+            )
             financial_task = fetch_all_financial(
                 client,
                 finnhub_key=config.api_keys.finnhub,

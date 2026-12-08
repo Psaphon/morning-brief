@@ -97,6 +97,7 @@ _SKIP_LINE_RES = tuple(
         r"^v?\d+(?:\.\d+)+\S*$",
     )
 )
+_SECURITY_LEAD_RE = re.compile(r"^this is a security (?:fix )?release[.!:]?\s*", re.I)
 # Trailing PR references: "(#21000)", "(#1, #2)".
 _PR_REFS_RE = re.compile(r"\s*\((?:\s*#\d+\s*,?)+\)")
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
@@ -203,7 +204,8 @@ def _plain(line: str) -> str:
 
 def _candidate(line: str) -> str:
     """*line* as a highlight, or "" when it is not a useful one."""
-    text = _plain(line)
+    # The security mark already says it: start at what the release fixes.
+    text = _SECURITY_LEAD_RE.sub("", _plain(line))
     if not text or text.endswith(":"):
         return ""
     if any(p.search(text) for p in _SKIP_LINE_RES):

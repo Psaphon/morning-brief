@@ -16,8 +16,7 @@ name = "Ollama"
 [[repo]]
 repo = "anthropics/claude-code"
 name = "Claude Code"
-# Releases almost daily; only x.y.0 (and security patches) are worth a line.
-major_minor_only = true
+# Releases almost daily and only as patches (2.1.x), so major_minor_only would hide it.
 
 [[repo]]
 repo = "tailscale/tailscale"

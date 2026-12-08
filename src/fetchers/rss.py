@@ -7,12 +7,15 @@ and returns raw article dicts ready for processing.
 from __future__ import annotations
 
 import asyncio
+import calendar
 import html
 import logging
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import feedparser
 import httpx
@@ -125,6 +128,12 @@ def parse_feeds_md(feeds_path: Path) -> list[dict[str, str]]:
     return feeds
 
 
+def _within_days(entry: Any, days: int) -> bool:
+    """True if *entry* is dated within the last *days* days; an undated entry is not."""
+    stamp = entry.get("published_parsed") or entry.get("updated_parsed")
+    return bool(stamp) and time.time() - calendar.timegm(stamp) <= days * 86400
+
+
 async def fetch_feed(
     client: httpx.AsyncClient,
     feed_info: dict[str, str],
@@ -148,8 +157,11 @@ async def fetch_feed(
         logger.warning("Malformed feed from %s: %s", source, parsed.bozo_exception)
         return []
 
+    max_age = feed_info.get("max_age_days")
     articles: list[RawArticle] = []
     for entry in parsed.entries:
+        if max_age and not _within_days(entry, int(max_age)):
+            continue
         link = entry.get("link", "")
         title = entry.get("title", "") or _title_from_text(entry.get("summary"))
         if not link or not title:
@@ -180,12 +192,14 @@ async def fetch_all_feeds(
     feeds_path: Path,
     extra_feeds: list[dict[str, str]] | None = None,
     kinds: Mapping[str, str] | None = None,
+    max_age_days: Mapping[str, int] | None = None,
 ) -> list[RawArticle]:
     """Fetch all RSS feeds concurrently and return combined articles.
 
     *extra_feeds* (``{source, url, category}``, e.g. from the lanes overlay) are
     fetched along with the FEEDS.md feeds; a source already listed there is skipped.
     *kinds* maps a source to its feed kind (``post``, ``newsletter``); the default is ``article``.
+    *max_age_days* maps a source to its age limit: its older or undated entries are left out.
     """
     feed_list = parse_feeds_md(feeds_path)
     known = {f["source"] for f in feed_list}
@@ -196,6 +210,9 @@ async def fetch_all_feeds(
         feed_list = [
             {**f, "kind": kinds.get(f["source"], f.get("kind", "article"))} for f in feed_list
         ]
+
+    if max_age_days:
+        feed_list = [{**f, "max_age_days": max_age_days.get(f["source"])} for f in feed_list]
 
     all_articles: list[RawArticle] = []
 

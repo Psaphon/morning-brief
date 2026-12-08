@@ -244,7 +244,7 @@ def db(tmp_path):
 def test_seed_file_lists_the_six_repos():
     specs = load_repos(REPO_ROOT / "config" / "stack-releases.toml")
     assert [s.repo for s in specs] == list(SPECS)
-    assert [s.repo for s in specs if s.major_minor_only] == ["anthropics/claude-code"]
+    assert not any(s.major_minor_only for s in specs)
     assert all(s.feed_url.startswith("https://github.com/") for s in specs)
 
 
@@ -919,3 +919,40 @@ def test_pipeline_with_releases_off_never_fetches(tmp_path, monkeypatch):
     assert status["releases"] == {"repos": 0, "failed": 0, "shown": 0, "security": 0}
     page = (tmp_path / "run" / "data" / "output" / "dashboard.html").read_text(encoding="utf-8")
     assert "For the stack" not in page
+
+
+# --- per-feed age limit and highlight details ---------------------------------------------
+
+
+def test_security_highlight_says_what_is_fixed():
+    notes = "<p>This is a security release. Revoked readers stop getting alerts.</p>"
+    assert highlight(notes, security=True) == "Revoked readers stop getting alerts."
+    assert highlight("<p>This is a security release.</p>", security=True) == ""
+
+
+async def test_max_age_days_leaves_out_old_and_undated_entries():
+    import httpx
+
+    from src.fetchers.rss import fetch_feed
+
+    def item(n: int, date: str) -> str:
+        return f"<item><title>Post {n}</title><link>https://blog.test/{n}</link>{date}</item>"
+
+    def dated(days: int) -> str:
+        when = datetime.now(timezone.utc) - timedelta(days=days)
+        return f"<pubDate>{when:%a, %d %b %Y %H:%M:%S} +0000</pubDate>"
+
+    items = item(1, dated(1)) + item(2, dated(400)) + item(3, "")
+    xml = f'<rss version="2.0"><channel><title>B</title>{items}</channel></rss>'
+    feed = {"source": "Blog", "url": "https://blog.test/rss", "category": "Dev"}
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=xml))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert len(await fetch_feed(client, feed)) == 3
+        limited = await fetch_feed(client, {**feed, "max_age_days": 3})
+    assert [a.title for a in limited] == ["Post 1"]
+
+
+def test_only_the_stack_blogs_have_an_age_limit():
+    from src.processors.lanes import load_feed_lanes
+
+    assert load_feed_lanes().max_age_days == {"Cloudflare Blog": 3, "Ollama Blog": 3}
