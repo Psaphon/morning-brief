@@ -29,6 +29,10 @@ DETAIL_MAX_WORDS = 30
 
 STATUSES = ("happened", "scheduled", "ongoing")
 
+# Story threads: at most this many topic keys, each at most TOPIC_KEY_MAX_WORDS words.
+MAX_TOPIC_KEYS = 6
+TOPIC_KEY_MAX_WORDS = 6
+
 # Attribution: who is named (with the role the article gives them) and who said what.
 # A claim of kind "quoted" or "reported" must name its speaker; a plain "stated" fact
 # need not. Both lists are optional so an older reply (or stub) without them still parses.
@@ -100,6 +104,14 @@ EXTRACTION_SCHEMA: dict = {
         },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
         "kind": {"type": "string", "enum": list(KINDS)},
+        # Story threads (optional): a hint that this is a multi-day story, and keys that
+        # name the story itself. Missing or malformed values become False / [].
+        "ongoing_hint": {"type": "boolean"},
+        "topic_keys": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": MAX_TOPIC_KEYS,
+        },
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
@@ -262,6 +274,28 @@ def _clean_ticker_sentiment(value: Any, allowed: frozenset[str]) -> dict[str, in
     return clean
 
 
+def clean_topic_keys(value: Any) -> list[str]:
+    """Topic keys as written, whitespace collapsed, case-insensitive repeats removed.
+
+    Never raises: a non-list becomes ``[]``; non-strings, empty keys and keys longer than
+    ``TOPIC_KEY_MAX_WORDS`` words are dropped; at most ``MAX_TOPIC_KEYS`` are kept.
+    Matching compares them lower-cased (``src/stories/match.py``).
+    """
+    if not isinstance(value, list):
+        return []
+    keys: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        key = " ".join(item.split())
+        if not key or len(key.split()) > TOPIC_KEY_MAX_WORDS or key.lower() in seen:
+            continue
+        seen.add(key.lower())
+        keys.append(key)
+    return keys[:MAX_TOPIC_KEYS]
+
+
 def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = ()) -> dict:
     """Parse and validate a model reply; ``what_happened`` is trimmed to *max_words*.
 
@@ -279,6 +313,10 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
 
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
+
+    ``ongoing_hint`` is True only for the JSON value ``true``; ``topic_keys`` is cleaned by
+    ``clean_topic_keys``. Neither ever raises: missing or malformed values become
+    ``False`` / ``[]``.
 
     Raises:
         ExtractionError: not valid JSON, not an object, a field is missing or of the
@@ -341,4 +379,6 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "ticker_sentiment": _clean_ticker_sentiment(
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),
+        "ongoing_hint": data.get("ongoing_hint") is True,
+        "topic_keys": clean_topic_keys(data.get("topic_keys")),
     }

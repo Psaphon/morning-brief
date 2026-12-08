@@ -102,6 +102,34 @@ claude, fallback, dropped by reason, tokens, cost).
 
 The old whole-brief path keyed by `ANTHROPIC_API_KEY` in the environment was removed.
 
+### Story threads
+
+Multi-week stories (a trial, a strike, a bill) become persistent threads stored in the `stories`
+and `story_items` tables, outside the 2-day article retention. Extraction adds `ongoing_hint` and
+3–6 `topic_keys` naming the story itself. An article joins a known story when it shares at least
+two keys with it and the local model confirms the top candidate (any Ollama error counts as "no").
+A new story needs at least two articles from two sources sharing two keys, one of them with
+`ongoing_hint`, in a configured section. With `SUMMARY_WRITER=claude` each story with items today
+gets one Claude call (a cited `today` update plus a background of at most 120 words, checked so it
+cannot drift); the page shows it at the top of its section with a "Day N" badge and a collapsed
+"The story so far". A story that is not written (cap, error, failed validation) hands its articles
+back to the section summary. With the local writer, matching and the lifecycle still run but no
+story block is written. `last_run.json` reports `stories: {active, new, written, fallback}`.
+
+| Setting | Default |
+|---|---|
+| `STORY_THREADS_ENABLED` | `true` |
+| `STORY_SECTIONS` | `world-news,us-politics,crypto` (section ids that may start a story) |
+| `STORY_NEW_PER_DAY` | `2` new stories per day |
+| `STORY_MAX_CALLS` | `5` Claude story calls per run (pinned first, then most items today) |
+| `STORY_DORMANT_DAYS` | `10` days with no item before a story goes dormant |
+| `STORY_CLOSE_DAYS` | `60` days dormant before it closes |
+| `STORY_MAX_CONFIRMS` | `20` local-model confirm calls per run |
+
+Manage stories with `python -m src.cli stories list [--all]`, `stories close <slug>`,
+`stories pin <slug> [--unpin]` and `stories rename <slug> "<title>"` (an unknown slug exits 1). A pinned story never goes
+dormant or closes by age; a new match reactivates a dormant story, while a closed one stays closed.
+
 ### Feed lanes
 
 Each feed has lanes in `config/feed_lanes.toml`: `reader` (briefing and page), `signals` (per-ticker

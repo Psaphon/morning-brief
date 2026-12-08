@@ -1878,7 +1878,7 @@ The politics and world sections report what happened in neutral terms. Evaluativ
 
 **Branch:** `feature/story-threads`
 **Depends on:** attribution-and-roles, freshness-gate, topic-routing
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
@@ -1887,17 +1887,17 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 
 ### Acceptance Criteria
 
-- [ ] **Storage:** SQLite tables `stories` (slug, title, section, background, started, last_update, status active|dormant|closed, pinned) and `story_items` (story, article, date).
-- [ ] **Matching:** extraction adds `ongoing_hint` and `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
-- [ ] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and at least one has `ongoing_hint`, only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
-- [ ] **Updates:** each active story with items today gets one Claude call returning a cited `today` paragraph and an updated `background` of at most 120 words. Story calls per run are capped by config (default 5); a stub Claude client records the call count. Stories beyond the cap fall back to the normal section summary.
-- [ ] **No duplicates:** articles used in a story are removed from that section's summary input. The fixture page shows no fact twice.
-- [ ] **Lifecycle:** with a fake clock, a story with no items for `STORY_DORMANT_DAYS` (default 10) goes dormant, and one dormant for 60 days closes. `freshness-gate`'s hook now returns True for articles matched to active stories.
-- [ ] **CLI:** `stories list`, `stories close <slug>`, `stories pin <slug>` and `stories rename <slug> <title>` work against a temp database (exit codes checked).
-- [ ] **Render:** a story shows its title, a "Day N" badge (days since started), a collapsed "The story so far" with the background, and today's update with citations.
+- [x] **Storage:** SQLite tables `stories` (slug, title, section, background, started, last_update, status active|dormant|closed, pinned) and `story_items` (story, article, date).
+- [x] **Matching:** extraction adds `ongoing_hint` and `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
+- [x] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and at least one has `ongoing_hint`, only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
+- [x] **Updates:** each active story with items today gets one Claude call returning a cited `today` paragraph and an updated `background` of at most 120 words. Story calls per run are capped by config (default 5); a stub Claude client records the call count. Stories beyond the cap fall back to the normal section summary.
+- [x] **No duplicates:** articles used in a story are removed from that section's summary input. The fixture page shows no fact twice.
+- [x] **Lifecycle:** with a fake clock, a story with no items for `STORY_DORMANT_DAYS` (default 10) goes dormant, and one dormant for 60 days closes. `freshness-gate`'s hook now returns True for articles matched to active stories.
+- [x] **CLI:** `stories list`, `stories close <slug>`, `stories pin <slug>` and `stories rename <slug> <title>` work against a temp database (exit codes checked).
+- [x] **Render:** a story shows its title, a "Day N" badge (days since started), a collapsed "The story so far" with the background, and today's update with citations.
 - [ ] [HUMAN] after a week live, the operator confirms the threads track real ongoing stories
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 

@@ -3,6 +3,8 @@
 Records every request (headers and JSON body) and returns canned Messages API JSON with
 ``usage``. Replies are chosen per section, read from the ``Section: <name>`` line of the
 user message. The default reply is four well-grounded chunks (see ``good_chunks``).
+A story request (``Story: <slug>`` line) is keyed by its slug; its default reply is the
+``{today, background}`` JSON of ``story_text``.
 """
 
 from __future__ import annotations
@@ -54,7 +56,7 @@ class _Handler(BaseHTTPRequestHandler):
         server: _Server = self.server  # type: ignore[assignment]
         server.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
         content = body["messages"][0]["content"]
-        match = re.match(r"Section: (.*)", content)
+        match = re.match(r"(?:Section|Story): (.*)", content)
         section = match.group(1) if match else ""
         reply = server.reply_for(section, content)
         if reply.delay:
@@ -126,8 +128,19 @@ def good_chunks(article_id: int, count: int = 1) -> str:
 
 
 def default_text(section: str, content: str) -> str:
+    if content.startswith("Story: "):
+        return story_text(content)
     ids = article_ids(content)
     return " ".join(good_chunks(i, 2) for i in ids)
+
+
+def story_text(content: str, background: str | None = None) -> str:
+    """A story reply: two grounded chunks per article, and a grounded background."""
+    ids = article_ids(content)
+    if background is None:
+        background = f"Orion Corp reported {ids[0]}00 widgets shipped to Lisbon." if ids else ""
+    today = " ".join(good_chunks(i, 2) for i in ids)
+    return json.dumps({"today": today, "background": background})
 
 
 class StubClaude:

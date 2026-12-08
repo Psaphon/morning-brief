@@ -170,6 +170,24 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
     brief_date = next((a["brief_date"] for a in articles if a.get("brief_date")), None)
     if brief_date:
         lines.insert(1, f"Brief date: {brief_date}")
+    lines.extend(article_lines(articles))
+    return {
+        "model": config.model,
+        # Thinking tokens count toward max_tokens, so leave room beyond the answer.
+        "max_tokens": config.max_words * 3 + 300 + THINKING_HEADROOM_TOKENS,
+        # A grounded rewrite of given extractions needs little reasoning.
+        "output_config": {"effort": "low"},
+        "system": SYSTEM_PROMPT.format(min_words=config.min_words, max_words=config.max_words),
+        "messages": [{"role": "user", "content": "\n".join(lines).rstrip()}],
+    }
+
+
+def article_lines(articles: list[dict]) -> list[str]:
+    """The request lines for *articles*: id and title, source, when, extraction fields.
+
+    :func:`grounding_text` must cover every fact these lines show.
+    """
+    lines: list[str] = []
     for article in articles:
         lines.append(f"[{article['id']}] {article.get('title', '')}")
         lines.append(f"Source: {article.get('source', '')}")
@@ -195,15 +213,7 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
                 # words are not shown to the writer.
                 lines.append(f"- {who}{about}: {c.neutral or c.text}")
         lines.append("")
-    return {
-        "model": config.model,
-        # Thinking tokens count toward max_tokens, so leave room beyond the answer.
-        "max_tokens": config.max_words * 3 + 300 + THINKING_HEADROOM_TOKENS,
-        # A grounded rewrite of given extractions needs little reasoning.
-        "output_config": {"effort": "low"},
-        "system": SYSTEM_PROMPT.format(min_words=config.min_words, max_words=config.max_words),
-        "messages": [{"role": "user", "content": "\n".join(lines).rstrip()}],
-    }
+    return lines
 
 
 async def request_section(
@@ -213,7 +223,18 @@ async def request_section(
     section: str,
     articles: list[dict],
 ) -> ClaudeReply:
-    """One Messages API call. Raises ``WriterError`` on an HTTP error, timeout or bad reply."""
+    """One section call. Raises ``WriterError`` on an HTTP error, timeout or bad reply."""
+    return await post_messages(client, config, api_key, build_request(config, section, articles))
+
+
+async def post_messages(
+    client: httpx.AsyncClient, config: WriterConfig, api_key: str, body: dict
+) -> ClaudeReply:
+    """POST one Messages API *body*; the shared HTTP part of every writer call.
+
+    Raises ``WriterError`` on an HTTP error, timeout or bad reply. The key is sent in a
+    header and never appears in an error message.
+    """
     try:
         resp = await client.post(
             config.api_url,
@@ -222,7 +243,7 @@ async def request_section(
                 "anthropic-version": ANTHROPIC_VERSION,
                 "content-type": "application/json",
             },
-            json=build_request(config, section, articles),
+            json=body,
             timeout=config.timeout_s,
         )
         resp.raise_for_status()

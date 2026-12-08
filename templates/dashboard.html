@@ -214,6 +214,14 @@
         .cited-sources li { margin-bottom: 0.5rem; }
         .cited-sources .src-name { color: var(--muted); font-size: 0.8rem; }
         .cited-sources .src-what { margin-top: 0.15rem; }
+        /* Story threads: a block at the top of its section */
+        .story-block { border-left: 3px solid var(--accent); padding: 0.25rem 0 0.25rem 0.75rem; margin: 0.75rem 0; }
+        .story-head { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; padding: 0.25rem 0; }
+        .story-title { font-size: 1rem; font-weight: 600; }
+        .story-day { font-size: 0.7rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 0.5rem; white-space: nowrap; }
+        .story-so-far { font-size: 0.9rem; margin: 0.25rem 0 0.5rem; }
+        .story-so-far summary { cursor: pointer; color: var(--muted); min-height: 32px; }
+        .story-so-far p { margin-top: 0.35rem; }
         .segment-body {
             max-height: 0;
             overflow: hidden;
@@ -821,15 +829,55 @@
             return wrapper;
         }
 
-        function buildCitedSegmentEl(sec) {
-            var wrapper = document.createElement('div');
-            wrapper.className = 'segment segment-cited';
-
+        function buildSectionHeading(text) {
             var title = document.createElement('h3');
             title.className = 'segment-topic';
             title.style.padding = '0.75rem 0 0.25rem';
-            title.textContent = sec.topic;
-            wrapper.appendChild(title);
+            title.textContent = text;
+            return title;
+        }
+
+        // A story block. Title, background and text come from the web through a model,
+        // so every string is set with textContent, never innerHTML.
+        function buildStoryEl(sec) {
+            var wrapper = document.createElement('div');
+            wrapper.className = 'segment segment-cited story-block';
+
+            var head = document.createElement('div');
+            head.className = 'story-head';
+            var title = document.createElement('h4');
+            title.className = 'story-title';
+            title.textContent = sec.title || sec.topic || '';
+            head.appendChild(title);
+            if (sec.day) {
+                var badge = document.createElement('span');
+                badge.className = 'story-day';
+                badge.textContent = 'Day ' + String(sec.day);
+                head.appendChild(badge);
+            }
+            wrapper.appendChild(head);
+
+            if (sec.background) {
+                var soFar = document.createElement('details');
+                soFar.className = 'story-so-far';
+                var label = document.createElement('summary');
+                label.textContent = 'The story so far';
+                soFar.appendChild(label);
+                var bg = document.createElement('p');
+                bg.textContent = sec.background;
+                soFar.appendChild(bg);
+                wrapper.appendChild(soFar);
+            }
+
+            appendCitedBody(wrapper, sec);
+            return wrapper;
+        }
+
+        function buildCitedSegmentEl(sec, skipTitle) {
+            var wrapper = document.createElement('div');
+            wrapper.className = 'segment segment-cited';
+
+            if (!skipTitle) { wrapper.appendChild(buildSectionHeading(sec.topic)); }
 
             if (sec.writer === 'local fallback') {
                 var note = document.createElement('div');
@@ -838,6 +886,11 @@
                 wrapper.appendChild(note);
             }
 
+            appendCitedBody(wrapper, sec);
+            return wrapper;
+        }
+
+        function appendCitedBody(wrapper, sec) {
             var textDiv = document.createElement('div');
             textDiv.className = 'segment-text';
             var byN = {};
@@ -901,7 +954,6 @@
                 details.appendChild(ol);
                 wrapper.appendChild(details);
             }
-            return wrapper;
         }
 
         document.addEventListener('DOMContentLoaded', function () {
@@ -934,9 +986,20 @@
                 });
             } catch (e) { /* old-shape page: no cited data */ }
 
+            // Stories come before their section's segment; the section heading is shown
+            // once, above its first story (also when every article went to stories).
+            var heading = null;
             segments.forEach(function (seg, i) {
-                if (citedByIndex[i]) {
-                    container.appendChild(buildCitedSegmentEl(citedByIndex[i]));
+                var sec = citedByIndex[i];
+                if (sec && sec.kind === 'story') {
+                    if (sec.category && sec.category !== heading) {
+                        container.appendChild(buildSectionHeading(sec.category));
+                        heading = sec.category;
+                    }
+                    container.appendChild(buildStoryEl(sec));
+                } else if (sec) {
+                    container.appendChild(buildCitedSegmentEl(sec, sec.topic === heading));
+                    heading = null;
                 } else {
                     container.appendChild(buildSegmentEl(seg, articlesById));
                 }
