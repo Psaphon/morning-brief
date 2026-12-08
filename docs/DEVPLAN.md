@@ -958,7 +958,7 @@ Replace the single briefing call with one small call per category. The model onl
 
 **Branch:** `feature/section-polish`
 **Depends on:** cited-summary-page
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
@@ -967,28 +967,40 @@ Carry the still-useful parts of the superseded `category-briefing` into the brie
 
 ### Acceptance Criteria
 
-- [ ] Section titles come from configured category display names (`config/section_names.toml`, category → title), with no LLM involved. A category without an entry keeps its raw name. Fixture: a raw category name renders as its configured title on the page.
-- [ ] Sections are ordered by their highest article interest score (ties keep today's order). With no interests file, the order is unchanged.
-- [ ] Token budget: the per-section local writer, the Claude writer and `bakeoff` estimate each request's tokens (`CHARS_PER_TOKEN`) before sending. Over the budget, the lowest-interest articles are dropped from that request, one WARNING names the section and the count, and no recorded request exceeds the budget (stub test with a tiny budget).
-- [ ] Each cited source in the "Sources (N)" list shows its duplicates (`duplicate_of`, from briefing-dedupe) as "also covered by" links.
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] Section titles: an optional `title` per section in `config/sections.toml` ("Crypto", "Tech and AI", "Art", "Science and Space"; the others have none), with no LLM involved. A section without one shows its name. `name` stays the key for routing, stories, `segment["topic"]`, stored briefings and the headline list; titles are applied only when rendering (page headings, including the heading above a section's stories, and terminal panels), so models still get the name and briefings stored before this feature render with titles too. An empty or non-string `title` is a config error.
+- [x] Sections are ordered by the highest `interest_score` among their articles, counting articles used by stories (ties, and everything with no keywords, keep today's order; Reading stays in place). The order is applied once in `write_sections` (and to the categories of the whole-brief local prompt), so the saved segments carry it to the page and terminal, and a same-day reuse keeps the stored order.
+- [x] Token budget: one helper (`src/summarizers/budget.py`) for every request that sends article text: Claude section, story, local section, whole-brief local and `bakeoff`. It estimates the whole request (system text, instructions and articles) with `CHARS_PER_TOKEN`. Budgets: `WRITER_MAX_INPUT_TOKENS` (default 12000) for Claude; `BRIEFING_NUM_CTX` minus the request's output allowance for local; the smaller of the two for `bakeoff`. Over budget, the lowest-interest articles leave that request (ties: last in today's order first), keeping at least one; a single article still too big has its details, then its summary, cut at a sentence end. One WARNING per request names it, its section and the count. Left-out articles stay in the headline list, validation uses only the articles sent, and an article left out of a story request returns to its section. With the defaults, the request bodies of a normal fixture day are byte-identical to develop's (golden recorded from develop). Stub tests with a tiny budget check the body each stub received for all five kinds.
+- [x] Each cited source in the "Sources (N)" list shows its duplicates (`duplicate_of`, chains followed) as "also covered by" links named by outlet, skipping a duplicate with the source's own URL or one cited in the same list. Links are http(s) only and set with `textContent`. Old stored briefings render as before. The headline list's existing "Also covered by" links are now http(s) only too.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `config/section_names.toml` | Create | Display names |
-| `src/summarizers/writer.py` | Modify | Titles, ordering, budget |
-| `src/summarizers/claude_writer.py`, `src/summarizers/local.py`, `src/summarizers/bakeoff.py` | Modify | Shared budget helper |
-| `src/publishers/html.py`, `templates/dashboard.html` | Modify | Also-covered links in sources |
-| `tests/test_section_polish.py` | Create | The criteria above |
+| `config/sections.toml` | Modify | Optional `title` per section |
+| `src/processors/lanes.py` | Modify | Parse and validate `title`; `section_titles()` for renderers |
+| `src/processors/interest.py` | Modify | `order_by_interest` (Reading pinned) |
+| `src/summarizers/budget.py` | Create | Shared token-budget helper |
+| `src/summarizers/writer.py` | Modify | Section order; budget for Claude sections; interests passed down |
+| `src/summarizers/claude_writer.py` | Modify | `request_text`, `fit_section` |
+| `src/stories/writer.py` | Modify | Budget for story requests; left-out articles return to the section |
+| `src/summarizers/local.py` | Modify | Budget for local section and whole-brief calls; whole-brief category order |
+| `src/summarizers/bakeoff.py`, `src/cli.py` | Modify | Budget (smaller of the two) and interests for `bakeoff` |
+| `src/config.py` | Modify | `WRITER_MAX_INPUT_TOKENS` |
+| `src/main.py` | Modify | Pass interests to the writer and titles to the renderers |
+| `src/publishers/html.py`, `src/publishers/terminal.py`, `templates/dashboard.html` | Modify | Titles in headings; also-covered links in sources |
+| `README.md` | Modify | Document `title` and `WRITER_MAX_INPUT_TOKENS` |
+| `tests/test_section_polish.py`, `tests/section_polish_day.py`, `tests/fixtures/section_polish_bodies.json` | Create | The criteria above; the fixture day and its develop golden |
+| `tests/test_topic_routing.py` | Modify | Expect the Science and Space title in the heading |
 
 ### Key Decisions
 
 - **Titles from config, not the model.** From `category-briefing`: model-written titles produced false framings.
+- **Titles only at render time.** The name stays the one key, so nothing stored or sent to a model changes, and old briefings get titles for free.
 - **Drop by interest, not by position.** The budget cuts what the operator cares about least.
+- **No email renderer yet.** `publishers/email.py` is still a stub; titles apply to it through `section_titles()` once it renders.
 
 ## Feature: dates-ahead
 

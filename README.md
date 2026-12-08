@@ -79,6 +79,18 @@ markers for the page).
 | `WRITER_TIMEOUT_S` | `120` |
 | `WRITER_MONTHLY_CAP_USD` | `10` |
 | `WRITER_PRICE_IN_PER_MTOK` / `WRITER_PRICE_OUT_PER_MTOK` | unset: with either unset the writer logs one warning and runs local |
+| `WRITER_MAX_INPUT_TOKENS` | `12000` estimated input tokens per Claude section or story request (see below) |
+
+Token budget: before sending, every writer request that carries article text (Claude section,
+story, local section fallback, the whole-brief local call and `bakeoff`) estimates its whole input
+(system text, instructions and articles) at `CHARS_PER_TOKEN` characters a token. Claude requests
+may use `WRITER_MAX_INPUT_TOKENS`; local ones `BRIEFING_NUM_CTX` minus their output allowance;
+`bakeoff` the smaller of the two, so every model sees the same articles. Over the budget, the
+lowest-interest articles (ties: the last in today's order) leave that request until it fits, keeping
+at least one; a single article that is still too big has its details, then its summary, cut at a
+sentence end. One warning names the request and the count. Left-out articles stay on the page and
+in the headline list, are not used to validate that reply, and a story's go back to its section.
+The default is well above a normal day's largest section, so normally nothing changes.
 
 Set these in the optional host-only file `~/.config/morning-brief/writer.env` (compose reads it after `.env`, like `contact.env`; never in git). Without it the brief keeps the local writer.
 
@@ -130,6 +142,22 @@ story block is written. `last_run.json` reports `stories: {active, new, written,
 Manage stories with `python -m src.cli stories list [--all]`, `stories close <slug>`,
 `stories pin <slug> [--unpin]` and `stories rename <slug> "<title>"` (an unknown slug exits 1). A pinned story never goes
 dormant or closes by age; a new match reactivates a dormant story, while a closed one stays closed.
+
+### Sections
+
+`config/sections.toml` is the closed list of reader sections. Each `name` is the key the pipeline
+uses (feed categories, routing, stories, stored briefings) and never changes. An optional `title`
+is the heading readers see instead (page and terminal), for example `title = "Tech and AI"` for
+`Software Dev / DevOps / AI / ML`; without one the name is shown. Titles apply only when
+rendering, so models still get the name and briefings stored before a title was set show it too. An
+empty or non-string `title` is a config error.
+
+Sections are ordered by the highest interest score (`MORNING_BRIEF_INTERESTS`) among their
+articles, counting those written as stories; ties, and every section when there are no keywords,
+keep the order they had before, and Reading stays in place. The order is fixed when the brief is written, so
+the page, the terminal and a same-day re-run agree. In each section's "Sources (N)" list, a source
+with duplicate coverage (`duplicate_of`, followed through chains) lists the other outlets as "also
+covered by" links.
 
 ### Feed lanes
 

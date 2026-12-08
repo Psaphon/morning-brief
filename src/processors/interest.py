@@ -133,3 +133,31 @@ def filter_by_feed_minimum(
     if not interests.feed_minimums:
         return articles
     return [a for a in articles if passes_feed_minimum(a, interests)]
+
+
+# The Reading section keeps its place; it is a list of long reads, not news to rank.
+READING = "Reading"
+
+
+def order_by_interest(
+    groups: dict[str, list[dict[str, Any]]],
+    interests: Interests | None,
+    *,
+    pinned: str = READING,
+) -> dict[str, list[dict[str, Any]]]:
+    """*groups* (section -> articles) sorted by each group's highest article interest score.
+
+    The sort is stable, so ties keep today's order, and without keywords *groups* is
+    returned unchanged. The *pinned* group stays at its position.
+    """
+    if not interests or not interests.keywords or len(groups) < 2:
+        return groups
+    best = {
+        name: max((interest_score(a, interests) for a in arts), default=0.0)
+        for name, arts in groups.items()
+    }
+    names = list(groups)
+    order = sorted((n for n in names if n != pinned), key=lambda n: -best[n])
+    if pinned in groups:
+        order.insert(names.index(pinned), pinned)
+    return {name: groups[name] for name in order}

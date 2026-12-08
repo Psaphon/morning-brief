@@ -57,9 +57,21 @@ class FeedLanes:
 class Sections:
     """The closed reader-section list from ``config/sections.toml``, in page order."""
 
-    names: dict[str, str]  # id -> display name, in page order
+    names: dict[str, str]  # id -> name (the key everything uses), in page order
     collapsed: frozenset[str] = frozenset()
     allow_opinion: frozenset[str] = frozenset()
+    titles: dict[str, str] = field(default_factory=dict)  # id -> optional reader title
+
+    def title_of(self, name: str) -> str:
+        """The reader title for section *name*; the name itself when it has none.
+
+        Titles are for rendering only: models, routing and stored briefings keep the name.
+        """
+        return self.display_titles().get(name, name)
+
+    def display_titles(self) -> dict[str, str]:
+        """Section name -> title, for the sections that set one."""
+        return {self.names[sid]: title for sid, title in self.titles.items()}
 
     def default_for(self, category: str) -> str | None:
         """Id of the section a feed *category* belongs to, or None if it matches none."""
@@ -80,6 +92,7 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
     names: dict[str, str] = {}
     collapsed: set[str] = set()
     allow_opinion: set[str] = set()
+    titles: dict[str, str] = {}
     for entry in entries:
         sid, name = entry.get("id"), entry.get("name")
         if not (isinstance(sid, str) and sid and isinstance(name, str) and name):
@@ -87,6 +100,11 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
         if sid in names:
             raise ValueError(f"{path}: duplicate section id {sid!r}")
         names[sid] = name
+        if "title" in entry:
+            title = entry["title"]
+            if not (isinstance(title, str) and title.strip()):
+                raise ValueError(f"{path}: section {sid!r} has an empty or non-string title")
+            titles[sid] = title.strip()
         if entry.get("collapsed"):
             collapsed.add(sid)
         if entry.get("allow_opinion") is True:
@@ -97,7 +115,21 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
         names=names,
         collapsed=frozenset(collapsed),
         allow_opinion=frozenset(allow_opinion),
+        titles=titles,
     )
+
+
+def section_titles(path: Path = DEFAULT_SECTIONS_PATH) -> dict[str, str]:
+    """Section name -> reader title from the section list; ``{}`` if it is unusable.
+
+    For the renderers: a broken section file costs the titles (names are shown), never
+    the page. The pipeline itself still fails loudly on it (see ``load_sections``).
+    """
+    try:
+        return load_sections(path).display_titles()
+    except (OSError, ValueError):
+        logger.exception("Sections file unusable; section names are shown without titles")
+        return {}
 
 
 def route_articles(

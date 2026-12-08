@@ -117,6 +117,9 @@ class WriterConfig:
     max_drop_share: float = 0.3
     timeout_s: float = 120.0
     monthly_cap_usd: float = 10.0
+    # Estimated input tokens (system text, instructions and articles; CHARS_PER_TOKEN) a
+    # writer request may send. Over it, the lowest-interest articles leave that request.
+    max_input_tokens: int = 12000
     # Prices are host config, not repo facts: unset means the claude writer refuses to run.
     price_in_per_mtok: float | None = None
     price_out_per_mtok: float | None = None
@@ -288,6 +291,7 @@ def _writer_config() -> WriterConfig:
         monthly_cap_usd=float(os.environ.get("WRITER_MONTHLY_CAP_USD", defaults.monthly_cap_usd)),
         price_in_per_mtok=_optional_float("WRITER_PRICE_IN_PER_MTOK"),
         price_out_per_mtok=_optional_float("WRITER_PRICE_OUT_PER_MTOK"),
+        max_input_tokens=_int_env("WRITER_MAX_INPUT_TOKENS", defaults.max_input_tokens, 1),
     )
 
 

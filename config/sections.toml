@@ -1,6 +1,10 @@
 # Reader sections: the closed list an article's extraction may name in `section`.
-# Order here is page order. `name` is the heading shown on the page and is also the
-# feed category it replaces (a feed whose category starts with `name` defaults to it).
+# Order here is the headline list's order; the written brief orders its sections by
+# interest (README, "Sections"; Reading stays in place). `name` is the key
+# everything uses (routing, stories, stored briefings) and the feed category it replaces
+# (a feed whose category starts with `name` defaults to it): never change one. `title` is
+# optional: the heading readers see instead of the name (page and terminal); models
+# always get the name. It must be a non-empty string when set.
 # `collapsed` = start collapsed on the page. `drop` is not a page section: items
 # routed to it are left out of every section. An unknown or missing `section` falls
 # back to the section of the feed's own category (src/processors/lanes.py).
@@ -23,21 +27,25 @@ name = "World News"
 [[sections]]
 id = "crypto"
 name = "Crypto / Web3 / ReFi"
+title = "Crypto"
 allow_opinion = true
 
 [[sections]]
 id = "software-dev"
 name = "Software Dev / DevOps / AI / ML"
+title = "Tech and AI"
 allow_opinion = true
 
 [[sections]]
 id = "art"
 name = "Art / Ceramics / Visual"
+title = "Art"
 allow_opinion = true
 
 [[sections]]
 id = "science-space"
 name = "Science / Space"
+title = "Science and Space"
 
 [[sections]]
 id = "sports"

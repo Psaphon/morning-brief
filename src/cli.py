@@ -227,13 +227,14 @@ def bakeoff(model: str, date: str) -> None:
     import asyncio
     from pathlib import Path
 
+    from .processors.interest import load_interests
     from .summarizers.bakeoff import BakeoffError, format_table, run_bakeoff, write_report
 
     config = load_config()
     db = Database(config.database_path)
     try:
         db.connect()
-        report = asyncio.run(run_bakeoff(db, config, model, date))
+        report = asyncio.run(run_bakeoff(db, config, model, date, load_interests()))
     except BakeoffError as e:
         click.echo(str(e), err=True)
         sys.exit(1)

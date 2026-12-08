@@ -20,11 +20,17 @@ import httpx
 from ..config import OllamaConfig
 from ..http import make_client
 from ..processors.freshness import exclude_teasers, relative_when, when_grounding
-from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
+from ..processors.interest import (
+    Interests,
+    filter_by_feed_minimum,
+    interest_score,
+    order_by_interest,
+)
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
 from ..validators.rules import validate_filler
 from ..validators.tone import validate_tone
+from .budget import fit_articles
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
@@ -55,6 +61,10 @@ REQUEST_TIMEOUT = 120.0
 
 # Longer timeout for briefing — one call with larger context
 BRIEFING_TIMEOUT = 300.0
+
+# Output allowance of a briefing or local section call; its input budget is the rest of
+# BRIEFING_NUM_CTX.
+BRIEFING_NUM_PREDICT = 1500
 
 # JSON schema passed as Ollama's ``format``: the model's output is constrained to
 # it, so a quote inside a segment's text is always escaped. Without it, gemma4
@@ -889,10 +899,30 @@ def _warn_if_prompt_truncated(data: dict, num_ctx: int, num_predict: int) -> Non
         )
 
 
+def _briefing_budget(config: OllamaConfig) -> int:
+    """Input tokens a briefing or local section prompt may use."""
+    return config.briefing_num_ctx - BRIEFING_NUM_PREDICT
+
+
+def _fit_briefing(
+    config: OllamaConfig, articles: list[dict], interests: Interests | None, label: str
+) -> list[dict]:
+    """*articles* (briefing articles) that fit one briefing prompt; see ``budget.py``."""
+    return fit_articles(
+        articles,
+        lambda arts: _build_briefing_prompt(_briefing_summaries(arts)),
+        budget=_briefing_budget(config),
+        chars_per_token=config.chars_per_token,
+        interests=interests,
+        label=label,
+    )
+
+
 async def generate_daily_briefing(
     db: Database,
     config: OllamaConfig,
     validator: ValidatorRun | None = None,
+    interests: Interests | None = None,
 ) -> str | None:
     """Generate a combined daily briefing from today's article summaries.
 
@@ -908,6 +938,10 @@ async def generate_daily_briefing(
 
     With a *validator*, each segment is ground-checked before saving (see
     ``validate_briefing``); if nothing survives no briefing is saved.
+
+    *interests* order the prompt's categories (``order_by_interest``; no keywords keeps
+    today's order) and decide which articles leave the prompt when it is over
+    ``BRIEFING_NUM_CTX`` minus the output allowance. Validation uses only the articles sent.
     """
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -917,6 +951,11 @@ async def generate_daily_briefing(
         return existing["content"]
 
     articles = with_details(db, db.get_todays_articles(), today)
+    by_category: dict[str, list[dict]] = {}
+    for article in _briefing_articles(articles):
+        by_category.setdefault(article.get("category", "General"), []).append(article)
+    articles = [a for arts in order_by_interest(by_category, interests).values() for a in arts]
+    articles = _fit_briefing(config, articles, interests, "Whole brief")
     summaries_by_category = _briefing_summaries(articles)
 
     if not summaries_by_category:
@@ -948,7 +987,7 @@ async def generate_daily_briefing(
                     "options": {
                         "temperature": 0.5,
                         "top_p": 0.9,
-                        "num_predict": 1500,
+                        "num_predict": BRIEFING_NUM_PREDICT,
                         # Without an explicit window Ollama uses its small default and
                         # silently drops the start of a long prompt (most articles).
                         "num_ctx": config.briefing_num_ctx,
@@ -959,7 +998,7 @@ async def generate_daily_briefing(
             resp.raise_for_status()
             data = resp.json()
             raw = data.get("response", "").strip()
-            _warn_if_prompt_truncated(data, config.briefing_num_ctx, 1500)
+            _warn_if_prompt_truncated(data, config.briefing_num_ctx, BRIEFING_NUM_PREDICT)
 
             if not raw:
                 logger.warning("Empty briefing response from Ollama")
@@ -986,6 +1025,7 @@ async def generate_section_local(
     section: str,
     articles: list[dict],
     validator: ValidatorRun | None = None,
+    interests: Interests | None = None,
 ) -> list[dict] | None:
     """Write one reader section with the local model (the claude writer's fallback).
 
@@ -994,11 +1034,15 @@ async def generate_section_local(
     ``validate_briefing``. Returns the surviving segments (``topic``, ``text``,
     ``source_article_ids``), or None if Ollama is unavailable, the call fails or nothing
     survives validation. Saves nothing.
+
+    Over ``BRIEFING_NUM_CTX`` minus the output allowance, the lowest-*interests* articles
+    are left out of the prompt and out of validation (``budget.py``).
     """
-    pairs = _briefing_summaries(articles).get(section)
-    if not pairs:
+    articles = [a for a in _briefing_articles(articles) if a.get("category", "General") == section]
+    if not articles:
         return None
-    prompt = _build_briefing_prompt({section: pairs})
+    articles = _fit_briefing(config, articles, interests, f"Section {section!r} (local)")
+    prompt = _build_briefing_prompt({section: _briefing_summaries(articles)[section]})
     async with make_client() as client:
         if not await check_ollama_available(client, config):
             logger.warning("Section %r: local fallback skipped, Ollama not available", section)
@@ -1015,7 +1059,7 @@ async def generate_section_local(
                     "options": {
                         "temperature": 0.5,
                         "top_p": 0.9,
-                        "num_predict": 1500,
+                        "num_predict": BRIEFING_NUM_PREDICT,
                         "num_ctx": config.briefing_num_ctx,
                     },
                 },

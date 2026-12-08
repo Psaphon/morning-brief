@@ -11,6 +11,8 @@ same extraction lines a section call gets). It replies with JSON ``{today, backg
 
 A story whose call fails, is past ``STORY_MAX_CALLS``, meets the spend cap, or whose
 ``today`` fails validation is not written: its articles go back to the section summary.
+An article left out of a story request by the token budget (``WRITER_MAX_INPUT_TOKENS``)
+goes back to its section the same way.
 New backgrounds are saved only after every story is done, so an exception part-way
 leaves the stored stories unchanged.
 """
@@ -26,6 +28,8 @@ from typing import Any
 import httpx
 
 from ..config import Config
+from ..processors.interest import Interests
+from ..summarizers.budget import fit_articles
 from ..summarizers.claude_writer import (
     THINKING_HEADROOM_TOKENS,
     WriterError,
@@ -34,6 +38,7 @@ from ..summarizers.claude_writer import (
     check_section,
     grounding_text,
     post_messages,
+    request_text,
 )
 from ..validators.grounding import ValidatorRun, check_chunk
 from . import store
@@ -219,12 +224,13 @@ async def write_stories(
     story_run: StoryRun,
     cap_reached: Callable[[], bool],
     record_usage: Callable[[int, int], None],
+    interests: Interests | None = None,
 ) -> tuple[dict[str, list[dict]], set[int]]:
     """Write today's stories; returns ``({category: [story segments]}, used article ids)``.
 
     *available* maps each of today's briefing article ids to ``(category, article)``.
-    Only the articles of written stories are in the used set; the rest stay with their
-    section.
+    Only the articles a written story sent are in the used set; the rest (including any
+    the token budget left out, lowest *interests* first) stay with their section.
     """
     segments: dict[str, list[dict]] = {}
     used: set[int] = set()
@@ -244,6 +250,17 @@ async def write_stories(
             story_run.fallback += 1
             continue
         calls += 1
+        articles = fit_articles(
+            articles,
+            lambda arts, story=story: request_text(
+                build_story_request(config, story, arts, plan.today)
+            ),
+            budget=config.writer.max_input_tokens,
+            chars_per_token=config.ollama.chars_per_token,
+            interests=interests,
+            label=f"Story {story.slug!r} in section {category!r}",
+        )
+        ids = [a["id"] for a in articles]
         try:
             body = build_story_request(config, story, articles, plan.today)
             reply = await post_messages(client, config.writer, api_key, body)

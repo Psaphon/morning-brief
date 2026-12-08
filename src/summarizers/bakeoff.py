@@ -4,6 +4,10 @@ The local model gets exactly what Claude gets (``build_request``'s system and us
 and its reply goes through the same ``split_cited_chunks`` / ``check_section`` validator.
 Nothing is published or saved to the database, and the Claude API is never called: the
 Claude side is read from the day's stored briefing segments.
+
+Each section's articles are fitted to the smaller of the Claude and the local token
+budgets (``budget.py``) before the call, so every model sees the same articles, and the
+reply is scored against those articles only.
 """
 
 from __future__ import annotations
@@ -18,6 +22,7 @@ import httpx
 
 from ..config import Config, OllamaConfig
 from ..http import make_client
+from ..processors.interest import Interests
 from ..processors.lanes import filter_lane, load_lanes_for_run
 from ..validators.grounding import ValidatorRun
 from .claude_writer import (
@@ -25,6 +30,7 @@ from .claude_writer import (
     _chunk_failure,
     build_request,
     check_section,
+    fit_section,
     split_cited_chunks,
 )
 from .local import BRIEFING_TIMEOUT, _briefing_text, with_details
@@ -109,6 +115,26 @@ async def local_section_reply(
         if own:
             await client.aclose()
     return text.strip() or None
+
+
+def bakeoff_budget(config: Config, section: str, articles: list[dict]) -> int:
+    """The smaller of ``WRITER_MAX_INPUT_TOKENS`` and the local window minus the output."""
+    num_predict = build_request(config.writer, section, articles)["max_tokens"]
+    return min(config.writer.max_input_tokens, config.ollama.briefing_num_ctx - num_predict)
+
+
+def fit_bakeoff(
+    config: Config, section: str, articles: list[dict], interests: Interests | None = None
+) -> list[dict]:
+    """The articles of *section* every bake-off model is sent (and scored against)."""
+    return fit_section(
+        config.writer,
+        section,
+        articles,
+        chars_per_token=config.ollama.chars_per_token,
+        interests=interests,
+        budget=bakeoff_budget(config, section, articles),
+    )
 
 
 def score_local(
@@ -200,8 +226,13 @@ def totals(scores: list[Score]) -> dict:
     }
 
 
-async def run_bakeoff(db, config: Config, model: str, date: str) -> dict:
-    """Score *model* on *date*'s sections against the stored Claude sections."""
+async def run_bakeoff(
+    db, config: Config, model: str, date: str, interests: Interests | None = None
+) -> dict:
+    """Score *model* on *date*'s sections against the stored Claude sections.
+
+    *interests* pick the articles left out of a section that is over the token budget.
+    """
     sections = load_day(db, date, config)
     validator = ValidatorRun.from_config(config)
     stored = db.get_briefing(date)
@@ -210,6 +241,7 @@ async def run_bakeoff(db, config: Config, model: str, date: str) -> dict:
     local: dict[str, Score] = {}
     async with make_client() as client:
         for section, articles in sections.items():
+            articles = fit_bakeoff(config, section, articles, interests)
             reply = await local_section_reply(
                 config.ollama, model, section, articles, config, client
             )
