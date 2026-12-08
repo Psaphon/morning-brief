@@ -1,0 +1,22 @@
+{
+  "id": 7,
+  "title": "Example Bay bridge toll plan",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "Example Bay could raise up to $95 million over ten years from a new bridge toll. The bridge carries 118,000 cars a day. It opened with 6 lanes and cost $410 million to build. Crews repainted 2,600 feet of railing.",
+  "planted": [
+    {
+      "number": "$95 million",
+      "qualifier": "over ten years"
+    },
+    {
+      "number": "$95 million",
+      "qualifier": "up to"
+    }
+  ],
+  "plain": [
+    "118,000 cars",
+    "$410 million",
+    "2,600 feet"
+  ]
+}

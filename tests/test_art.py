@@ -996,9 +996,12 @@ def test_terminal_art_block(capsys):
 # --- art news retired ---------------------------------------------------------------------------
 
 
-EXTRACTION_PROMPT_SHA = "9f06dce43e0d5b524cd54d512259db2d7e2828b2069b295de8aa01c366cbd02c"
-EXTRACTION_SCHEMA_SHA = "f1672ea67dce50f660c1d577cae1fbeb1cabd4ff848675df486b9bd834100d6e"
-BASE_SCHEMA_SHA = "3e0680200797a1bac0001887457ba8e2e943d18506962ee8614fae24d56d5355"
+# Updated on purpose by qualifier-fidelity: the prompt gained the one qualified_numbers
+# rule and the schema the qualified_numbers field (required of the model, after claims).
+# Nothing else in either changed.
+EXTRACTION_PROMPT_SHA = "637e3c2d7a1e66df22fcd16deb418f87a154d46d30ea2b7d16945f8f4a708f8d"
+EXTRACTION_SCHEMA_SHA = "5ca4a0ed1948b3534c1d1af1cc87daeceda19b89a71032fa3925cd26104dc0b6"
+BASE_SCHEMA_SHA = "799f641cbd0520fc4fad5875f85e4405ad94944c8b56f47657536e2d9c030f51"
 
 
 def test_extraction_prompt_and_schema_are_byte_identical():

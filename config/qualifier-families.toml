@@ -1,0 +1,44 @@
+# Qualifier families for the qualifier check (src/validators/qualifiers.py).
+#
+# The closed list of conditions that count. An extracted qualifier is kept only if it uses
+# one of a family's `triggers`; the local model also returns plain descriptions ("light
+# years away", "of the vote"), and enforcing those would drop good sentences. Rounding
+# words ("nearly", "roughly") are not triggers: losing one does not mislead.
+#
+# A written sentence that uses the number keeps the condition when it shares a content
+# word with the qualifier, or uses any of the family's `triggers` or `words`. A qualifier
+# belongs to the family whose triggers it uses most (ties: the first below).
+#
+# Words are matched after light stemming ("proposed" = "propose"). A phrase is matched as
+# written, and so is a word ending in "ly"; "*" in a phrase stands for one to three words. An entry that starts with "-" matches
+# a hyphenated word that ends with it ("10-year").
+
+[families.proposed]
+triggers = [
+    "proposed", "planned", "would", "could", "plan", "seek", "request", "if", "pending",
+    "await", "until approved", "subject to",
+]
+words = ["until", "ask", "want", "aim", "consider", "may", "might", "not yet", "bill"]
+
+[families.estimated]
+triggers = ["estimated", "projected", "expect", "forecast", "up to", "as much as"]
+words = [
+    "about", "around", "nearly", "roughly", "maximum", "cap", "could", "would", "may",
+    "might", "at most", "no more than",
+]
+
+[families.past_payment]
+triggers = ["already", "had paid", "previously paid"]
+words = ["previously", "earlier"]
+
+[families.alleged]
+triggers = ["alleged", "accuse", "allegedly"]
+words = ["claim", "charge", "say", "said", "according to", "lawsuit", "indict"]
+
+[families.rate]
+triggers = [
+    "per", "a year", "a month", "a week", "a day", "annual", "annually", "yearly", "monthly",
+    "weekly", "each year", "each month", "over * years", "over * months", "over * decade",
+    "over * decades",
+]
+words = ["each", "every", "over", "-year", "-month"]

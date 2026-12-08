@@ -232,13 +232,27 @@ def _check_date(ctx: click.Context, param: click.Parameter, value: str | None) -
 
 
 @cli.command()
-@click.option("--model", required=True, help="Local Ollama model to score, e.g. gemma4:e4b")
+@click.option("--model", help="Local Ollama model to score, e.g. gemma4:e4b")
 @click.option("--date", "date", callback=_check_date, help="UTC date to score (default: today)")
-def bakeoff(model: str, date: str) -> None:
+@click.option(
+    "--qualifiers",
+    is_flag=True,
+    help="Score qualifier capture of the extraction on the fixture articles instead.",
+)
+@click.option(
+    "--fixtures",
+    type=click.Path(exists=True, file_okay=False),
+    help="Qualifier fixture directory (default: tests/fixtures/v2/qualifiers).",
+)
+def bakeoff(model: str | None, date: str, qualifiers: bool, fixtures: str | None) -> None:
     """Score a local model's section writing against the day's stored Claude sections.
 
     Reruns each section on MODEL with the same input, citation format and chunk validator
     as the Claude writer. Publishes nothing, saves no briefing and makes no Claude API call.
+
+    With --qualifiers, runs the real extraction (MODEL, default OLLAMA_MODEL) on the
+    synthetic fixture articles and prints its qualifier capture and precision next to a
+    control arm that returns each article's own sentences. --date is not used.
     """
     import asyncio
     from pathlib import Path
@@ -247,6 +261,25 @@ def bakeoff(model: str, date: str) -> None:
     from .summarizers.bakeoff import BakeoffError, format_table, run_bakeoff, write_report
 
     config = load_config()
+    if qualifiers:
+        from .summarizers.bakeoff import (
+            QUALIFIER_FIXTURES,
+            format_qualifier_table,
+            run_qualifier_bakeoff,
+        )
+
+        directory = Path(fixtures) if fixtures else QUALIFIER_FIXTURES
+        try:
+            report = asyncio.run(
+                run_qualifier_bakeoff(config, model or config.ollama.model, directory)
+            )
+        except BakeoffError as e:
+            click.echo(str(e), err=True)
+            sys.exit(1)
+        click.echo(format_qualifier_table(report))
+        return
+    if not model:
+        raise click.UsageError("Missing option '--model'.")
     db = Database(config.database_path)
     try:
         db.connect()

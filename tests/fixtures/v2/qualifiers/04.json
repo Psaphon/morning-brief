@@ -1,0 +1,18 @@
+{
+  "id": 4,
+  "title": "Halden Water Board sets new rates",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "The Halden Water Board raised the base charge to $186 per year for each household. The board serves 64,000 households. It replaced 1,300 meters in the spring. Its reservoir holds 4.2 billion gallons.",
+  "planted": [
+    {
+      "number": "$186",
+      "qualifier": "per year"
+    }
+  ],
+  "plain": [
+    "64,000 households",
+    "1,300 meters",
+    "4.2 billion gallons"
+  ]
+}

@@ -28,6 +28,7 @@ from ..processors.interest import (
 )
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
+from ..validators.qualifiers import condition_lines, validate_qualifiers
 from ..validators.rules import validate_filler
 from ..validators.tone import validate_tone
 from .budget import fit_articles
@@ -127,6 +128,12 @@ or judgmental wording (for example "X doubled down on <loaded description>"), el
 For an evaluative claim, neutral is the same claim stated as a concrete action with no \
 judgment ("X announced <concrete action>"); use "" when tone is neutral. This applies the \
 same way whoever the subject is. Keep the loaded words only in text, as the source's wording.
+- qualified_numbers: up to 5 figures that come with a condition, as {{number, qualifier}}, \
+both copied from the article (qualifier at most 8 words). A condition is wording such as \
+proposed, requested, pending, if approved, estimated, forecast, up to, already paid, per year, \
+over ten years or alleged. Example: "Port Vela would spend up to $3 million on the pier" gives \
+{{"number": "$3 million", "qualifier": "up to"}}. A description of what the figure counts is \
+not a condition. Use [] if no figure has one.
 - section: where a reader would look for this story, by what it is about and not by the \
 source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
 sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
@@ -332,6 +339,7 @@ def extract_post(article: dict) -> SummaryResult:
         "event_date": None,
         "status": "happened",
         "is_roundup": False,
+        "qualified_numbers": [],
     }
     return SummaryResult(
         article_id=article["id"],
@@ -374,12 +382,13 @@ async def summarize_single(
             error="Article text too short",
         )
 
+    text = truncate_text(full_text, extraction_max_chars(config))
     prompt = EXTRACTION_PROMPT.format(
         title=title,
         source=source,
         category=category,
         published=_published_date(article),
-        text=truncate_text(full_text, extraction_max_chars(config)),
+        text=text,
     )
     tickers = list(tickers) if tickers else []
     if tickers:
@@ -415,7 +424,9 @@ async def summarize_single(
             try:
                 if not raw:
                     raise ExtractionError("Empty response from Ollama")
-                extraction = parse_extraction(raw, config.extract_max_words, tickers)
+                extraction = parse_extraction(
+                    raw, config.extract_max_words, tickers, article_text=f"{title}\n{text}"
+                )
             except ExtractionError as e:
                 invalid_replies += 1
                 if invalid_replies < 2:
@@ -679,6 +690,8 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "If no role is given, leave the person out.\n"
         "- Keep quotes and said-statements attached to their speaker; never give a "
         "statement to the person it is about.\n"
+        "- Keep a number's condition (its 'Conditions' entry, such as 'already paid' or "
+        "'proposed') with it in the same sentence, or leave the number out.\n"
         "- Output ONLY the JSON object. Do not include markdown fences or any other text."
     )
 
@@ -700,26 +713,34 @@ def _briefing_articles(articles: list[dict]) -> list[dict]:
 
 
 def _briefing_text(article: dict) -> str:
-    """An article's briefing text: ``what_happened`` plus its surviving ``details``."""
-    return " ".join([article["summary"], *(article.get("details") or [])])
+    """An article's briefing text: ``what_happened``, its surviving ``details``, and its
+    qualified numbers as ``Conditions: $14,400: already paid; ...`` when it has any."""
+    parts = [article["summary"], *(article.get("details") or [])]
+    conditions = condition_lines(article.get("qualified_numbers"))
+    if conditions:
+        parts.append(f"Conditions: {'; '.join(conditions)}.")
+    return " ".join(parts)
 
 
 def with_details(db: Database, articles: list[dict], brief_date: str | None = None) -> list[dict]:
     """Copies of *articles* carrying their stored ``details`` (read from ``extractions``).
 
-    Each copy also carries its extraction's ``event_date`` and the *brief_date* (the day
-    the brief is read, ``YYYY-MM-DD``; set once by the caller) so the writers can state
-    event dates relative to it. Only articles that feed the briefing are looked up.
+    Each copy also carries its extraction's ``event_date`` and ``qualified_numbers``, and
+    the *brief_date* (the day the brief is read, ``YYYY-MM-DD``; set once by the caller) so
+    the writers can state event dates relative to it. Only articles that feed the briefing
+    are looked up.
     """
     ids = [a["id"] for a in _briefing_articles(articles)]
     details = db.get_extraction_details(ids)
     attribution = db.get_extraction_attribution(ids)
     event_dates = db.get_extraction_event_dates(ids)
+    qualified = db.get_extraction_qualified_numbers(ids)
     return [
         {
             **a,
             "details": details.get(a["id"], []),
             **attribution.get(a["id"], {}),
+            "qualified_numbers": qualified.get(a["id"], []),
             "event_date": event_dates.get(a["id"]),
             "brief_date": brief_date,
         }
@@ -788,6 +809,24 @@ def _apply_filler(
     return text if validator.mode == "warn" else result.text
 
 
+def _apply_qualifiers(text: str, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that use a qualified number without its condition.
+
+    ``QUALIFIER_CHECK=warn`` (or ``VALIDATOR_MODE=warn``) logs and keeps them; ``off``
+    skips the check.
+    """
+    if validator.qualifier_mode == "off":
+        return text
+    result = validate_qualifiers(text, cited)
+    warn = validator.mode == "warn" or validator.qualifier_mode == "warn"
+    for sentence, miss in result.dropped:
+        if warn:
+            logger.warning("Qualifier check (%s) kept in briefing: %s", miss, sentence)
+        else:
+            logger.info("Qualifier check (%s) dropped briefing sentence: %s", miss, sentence)
+    return text if warn else result.text
+
+
 def validate_briefing(
     rendered: str,
     segment_map_json: str | None,
@@ -833,6 +872,8 @@ def validate_briefing(
                 validator,
                 [by_id[i] for i in cited if i in by_id],
             )
+        if text:
+            text = _apply_qualifiers(text, [by_id[i] for i in cited if i in by_id], validator)
         if text:
             kept.append({**seg, "text": text})
     if not kept:

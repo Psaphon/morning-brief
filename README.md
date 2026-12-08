@@ -114,6 +114,27 @@ claude, fallback, dropped by reason, tokens, cost).
 
 The old whole-brief path keyed by `ANTHROPIC_API_KEY` in the environment was removed.
 
+### Number conditions
+
+Extraction lists up to five `qualified_numbers`: a figure and the article's own short phrase
+that changes what it means ("$14,400: already paid", "$5 million: proposed"). An item is kept
+only if both its number and its phrase occur in the article. The writers see them as a
+"Conditions" list and are told to keep a number's condition in the same sentence or leave the
+number out. A written sentence that uses such a number from an article it cites, with no shared
+word and no word from the qualifier's family (`config/qualifier-families.toml`), fails the
+check, unless another cited article (or the same article's summary) gives the number without
+the condition. Claude chunks are dropped and counted as `qualifier` in the `writer.dropped`
+block of `last_run.json`; local briefing sentences are dropped and logged.
+
+| Setting | Default |
+|---|---|
+| `QUALIFIER_CHECK` | `enforce` (`enforce` drops, `warn` logs and keeps, `off` skips; anything else means `enforce`). `VALIDATOR_MODE=off` turns it off too |
+
+`morning-brief bakeoff --qualifiers [--model MODEL]` runs the real extraction on the ten synthetic
+articles in `tests/fixtures/v2/qualifiers/` and prints the qualifier capture (articles whose
+planted qualifiers all came back) and precision (returned items that were planted), next to a
+control arm that returns each article's own sentences.
+
 ### Story threads
 
 Multi-week stories (a trial, a strike, a bill) become persistent threads stored in the `stories`

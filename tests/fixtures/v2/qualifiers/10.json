@@ -1,0 +1,18 @@
+{
+  "id": 10,
+  "title": "Stellan port volumes",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "The Port of Stellan handled 1.8 million containers in the year. A dredging project is forecast to cost roughly $260 million. The port employs 7,700 workers. It added 4 cranes and 150 acres of storage.",
+  "planted": [
+    {
+      "number": "$260 million",
+      "qualifier": "forecast to cost roughly"
+    }
+  ],
+  "plain": [
+    "1.8 million containers",
+    "7,700 workers",
+    "150 acres"
+  ]
+}

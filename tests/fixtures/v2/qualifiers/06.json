@@ -1,0 +1,18 @@
+{
+  "id": 6,
+  "title": "Orion Corp faces fraud case",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "Prosecutors say Orion Corp diverted $2.3 million in alleged kickbacks to a shell company. Orion Corp employs 5,400 people. The company reported revenue of $780 million. Its shares fell 140 points on Monday.",
+  "planted": [
+    {
+      "number": "$2.3 million",
+      "qualifier": "alleged kickbacks"
+    }
+  ],
+  "plain": [
+    "5,400 people",
+    "$780 million",
+    "140 points"
+  ]
+}
