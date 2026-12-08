@@ -795,3 +795,35 @@ def test_check_section_carries_a_role_into_later_chunks():
     draft = check_section(text, [article], WriterConfig(), ValidatorRun(), run, "Art")
     assert not any(run.dropped.values()), run.dropped
     assert draft is not None and "through May" in draft.text
+
+
+def test_check_section_resolves_a_pronoun_only_across_adjacent_chunks():
+    article = {
+        "id": 11,
+        "title": "Board session opens",
+        "source": "Example Wire",
+        "summary": "Dana Holt, the board chair, opened the session. Holt said the board will "
+        "fight for every one of these bills.",
+        "details": [],
+        "people": [{"name": "Dana Holt", "role": "board chair"}],
+        "claims": [
+            {
+                "text": "the board will fight for every one of these bills",
+                "speaker": "Dana Holt",
+                "subject": "bills",
+                "kind": "reported",
+            }
+        ],
+    }
+    first = "Dana Holt, the board chair, opened the session. [[11]] "
+    uncited_by_source = "The session cost 987 dollars. [[11]] "
+    second = "She said the board will fight for every one of these bills. [[11]]"
+
+    run = WriterRun()
+    check_section(first + second, [article], WriterConfig(), ValidatorRun(), run, "Art")
+    assert not any(run.dropped.values()), run.dropped
+
+    run = WriterRun()
+    text = first + uncited_by_source + second
+    check_section(text, [article], WriterConfig(), ValidatorRun(), run, "Art")
+    assert run.dropped.get("misattribution") == 1, run.dropped

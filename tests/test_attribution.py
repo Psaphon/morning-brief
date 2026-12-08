@@ -284,3 +284,95 @@ def test_role_from_an_earlier_kept_chunk_covers_this_chunk():
     chunk = "At a defense forum on Friday, Holt defended the trade deal."
     assert check_chunk_attribution(chunk, people, [], earlier) is None
     assert check_chunk_attribution(chunk, people, []) == "no_role"
+
+
+# --- regressions from the 2026-12-08 brief (fictional names) -----------------------------
+
+HOLT = {"name": "Dana Holt", "role": "board chair"}
+REED = {"name": "Tom Reed", "role": "former governor"}
+HOLT_CLAIM = {
+    "text": "we will fight for every one of these bills",
+    "speaker": "Dana Holt",
+    "subject": "bills",
+    "kind": "quoted",
+}
+QUOTE = 'also said: "We will fight for every one of these bills."'
+
+
+def test_pronoun_after_the_only_person_named_is_the_speaker():
+    text = f"Holt opened the session on Monday. She {QUOTE}"
+    assert check_chunk_attribution(text, [HOLT, REED], [HOLT_CLAIM]) is None
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "",  # nothing to point back to
+        "Reed opened the session on Monday. ",  # the wrong person
+        "Holt met Reed on Monday. ",  # either of them
+        "Holt opened the session. She said she had met Reed. ",  # either of them
+        "Holt opened the session. Jane Example disagreed. ",  # someone we do not know
+    ],
+)
+def test_unclear_or_wrong_pronoun_is_still_dropped(before):
+    result = validate_attribution(f"{before}She {QUOTE}", [HOLT, REED], [HOLT_CLAIM])
+    assert [d.reason for d in result.dropped] == ["misattribution"]
+
+
+def test_pronoun_after_a_dropped_sentence_is_dropped():
+    people = [HOLT, {"name": "Tom Reed", "role": ""}]
+    text = f"Holt opened the session. Reed left early. She {QUOTE}"
+    result = validate_attribution(text, people, [HOLT_CLAIM])
+    assert [d.reason for d in result.dropped] == ["no_role", "misattribution"]
+
+
+def test_pronoun_points_into_the_previous_chunk_only_when_adjacent():
+    earlier = ["Holt opened the session on Monday."]
+    args = (f"She {QUOTE}", [HOLT], [HOLT_CLAIM], earlier)
+    assert check_chunk_attribution(*args, continues=True) is None
+    assert check_chunk_attribution(*args) == "misattribution"
+
+
+def test_the_companies_stands_for_organizations_not_people():
+    claim = {
+        "text": "the flaws have always existed",
+        "speaker": "Acme and Borealis",
+        "subject": "the flaws",
+        "kind": "quoted",
+    }
+    sentence = 'The two companies said the flaws "have always existed."'
+    ok = f"Acme and Borealis published a joint statement. {sentence}"
+    assert check_chunk_attribution(ok, [], [claim]) is None
+    person = {**claim, "speaker": "Dana Holt"}
+    wrong = f"Holt published a statement. {sentence}"
+    assert check_chunk_attribution(wrong, [HOLT], [person]) == "misattribution"
+
+
+def test_possessive_employer_and_topic_are_not_the_speaker():
+    claim = {
+        "text": "Acme made a concession to keep the engineering staff",
+        "speaker": "Tim Vale",
+        "subject": "Acme",
+        "kind": "reported",
+    }
+    people = [{"name": "Tim Vale", "role": "general counsel"}, {"name": "Acme", "role": "firm"}]
+    sentence = (
+        "Tim Vale, Acme's general counsel, said it made a concession to keep the engineering staff."
+    )
+    assert check_chunk_attribution(sentence, people, [claim]) is None
+
+
+def test_unnamed_source_needs_attribution_but_not_to_a_known_person():
+    claim = {
+        "text": "the strike killed two civilians",
+        "speaker": "defense official",
+        "subject": "the strike",
+        "kind": "quoted",
+    }
+
+    def check(sentence: str) -> str | None:
+        return check_chunk_attribution(sentence, [HOLT], [claim])
+
+    assert check("The Example Post reported that the strike killed two civilians.") is None
+    assert check("The strike killed two civilians.") == "misattribution"
+    assert check("Holt said the strike killed two civilians.") == "misattribution"

@@ -384,6 +384,7 @@ def _chunk_failure(
             [p for a in cited for p in a.get("people") or ()],
             [c for a in cited for c in a.get("claims") or ()],
             earlier,
+            continues=not opens_section,
         )
     if reason is None:
         reason = check_chunk_tone(
