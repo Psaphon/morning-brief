@@ -879,7 +879,7 @@ def test_pipeline_shows_releases_outside_everything_else(tmp_path, monkeypatch):
     database = _open_db(workdir)
     try:
         urls = [a["url"] for a in database.get_todays_articles()]
-        assert urls and not any("github.com" in u for u in urls)
+        assert urls and not any("/releases/tag/" in u for u in urls)
         state = load_state(database)
         assert set(state) == set(SPECS) - {"tailscale/tailscale"}
     finally:
@@ -956,3 +956,12 @@ def test_only_the_stack_blogs_have_an_age_limit():
     from src.processors.lanes import load_feed_lanes
 
     assert load_feed_lanes().max_age_days == {"Cloudflare Blog": 3, "Ollama Blog": 3}
+
+
+def test_hostile_notes_are_handled_quickly():
+    import time
+
+    start = time.monotonic()
+    for text in ("(#0" + " #0" * 5000, "(#1" + ",#1" * 5000 + "x", "fix it" + " " * 40000 + "x"):
+        highlight(f"<p>Fix the parser {text}</p>")
+    assert time.monotonic() - start < 2

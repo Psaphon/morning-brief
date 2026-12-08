@@ -76,7 +76,7 @@ _URL_RE = re.compile(r"\bhttps?://\S+", re.I)
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _BULLET_RE = re.compile(r"^(?:[*\-•·+]|\d+[.)])\s+")
 # GitHub's generated "by @user in https://github.com/.../pull/1" (or "in #1") suffix.
-_ATTRIBUTION_RE = re.compile(r"\s+(?:by\s+@[\w-]+(?:\s+in\s+\S+)?|in\s+#\d+)\s*\.?$", re.I)
+_ATTRIBUTION_RE = re.compile(r" (?:by @[\w-]+(?: in \S+)?|in #\d+) ?\.?$", re.I)
 _SKIP_LINE_RES = tuple(
     re.compile(p, re.I)
     for p in (
@@ -99,7 +99,8 @@ _SKIP_LINE_RES = tuple(
 )
 _SECURITY_LEAD_RE = re.compile(r"^this is a security (?:fix )?release[.!:]?\s*", re.I)
 # Trailing PR references: "(#21000)", "(#1, #2)".
-_PR_REFS_RE = re.compile(r"\s*\((?:\s*#\d+\s*,?)+\)")
+# No nested repeats in these patterns: release notes are untrusted text.
+_PR_REFS_RE = re.compile(r" ?\(#\d{1,9}(?:, ?#\d{1,9})*\)")
 _SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 
 
@@ -199,7 +200,7 @@ def _full_text(notes_html: str) -> str:
 def _plain(line: str) -> str:
     line = _CONTROL_RE.sub("", line).replace("`", "").replace("**", "")
     line = _BULLET_RE.sub("", line.strip())
-    return " ".join(line.split())
+    return " ".join(line.split())[:2000]
 
 
 def _candidate(line: str) -> str:
