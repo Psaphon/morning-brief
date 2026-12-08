@@ -122,8 +122,9 @@ def cut_words(text: str, max_words: int = MAX_WORDS) -> str:
     return " ".join(words[:max_words]).rstrip(",;:—–-") + "…"
 
 
-def entry_text(extraction: dict[str, Any], title: str, day: date) -> str:
-    """The first ``what_happened`` or ``details`` sentence naming *day*; else the title.
+def entry_text(extraction: dict[str, Any], title: str, day: date) -> str | None:
+    """The first ``what_happened`` or ``details`` sentence naming *day*, or the title if it
+    names it. None otherwise: a headline alone does not say what happens on that day.
 
     *extraction* is the one saved after the validator, so dropped sentences are gone.
     """
@@ -134,7 +135,7 @@ def entry_text(extraction: dict[str, Any], title: str, day: date) -> str:
     for sentence in sentences:
         if confirms(sentence, day):
             return cut_words(sentence)
-    return cut_words(title)
+    return cut_words(title) if confirms(title, day) else None
 
 
 def _section(article: dict[str, Any], extraction: dict[str, Any], sections: Sections | None):
@@ -211,11 +212,14 @@ def select(
         title = " ".join(str(article.get("title") or "").split())
         if not confirms(f"{title}\n{article.get('full_text') or ''}", day):
             continue
+        text = entry_text(extraction, title, day)
+        if text is None:
+            continue
         keys = [k for k in extraction.get("topic_keys") or [] if isinstance(k, str) and k]
         out.append(
             Entry(
                 date=day.isoformat(),
-                text=entry_text(extraction, title, day),
+                text=text,
                 title=title,
                 url=str(article.get("url") or ""),
                 source=source,

@@ -47,7 +47,7 @@ def cand(
     article_id: int = 1,
 ) -> dict:
     extraction = {
-        "what_happened": what if what is not None else "Officials met in Fictland.",
+        "what_happened": what if what is not None else text,
         "details": details or [],
         "event_date": event_date,
         "status": status,
@@ -262,9 +262,12 @@ def test_text_can_come_from_details():
     assert e.text == detail
 
 
-def test_text_falls_back_to_the_title():
-    [e] = select([cand(what="Fictland officials met.", title="Treaty  deadline   nears")])
-    assert e.text == "Treaty deadline nears"
+def test_title_is_used_only_when_it_names_the_date():
+    what = "Fictland officials met."
+    [e] = select([cand(what=what, title="Treaty  expires   Dec. 12")])
+    assert e.text == "Treaty expires Dec. 12"
+    # A headline alone does not say what happens on the day.
+    assert select([cand(what=what, title="Treaty deadline nears")]) == []
 
 
 def test_text_excludes_validator_dropped_sentences():
@@ -276,8 +279,7 @@ def test_text_excludes_validator_dropped_sentences():
     ungrounded = "The treaty, worth $987 million, expires December 12."
     kept = validator.apply(f"Fictland officials met. {ungrounded}", TREATY, "test")
     assert ungrounded not in kept
-    [e] = select([cand(what=kept)])
-    assert e.text == "Fictland treaty nears its end"
+    assert select([cand(what=kept)]) == []
 
 
 def test_text_is_cut_at_30_words():
@@ -567,7 +569,7 @@ def _run_pipeline(tmp_path, monkeypatch, days: str):
             return {**base, "what_happened": "The Examplia council met."}
         if title == "Port Vela ferry vote":
             # The date sentence carries a figure the article does not have: the validator
-            # drops it, so the entry falls back to the title.
+            # drops it, so there is no entry.
             return {
                 **base,
                 "what_happened": f"The Port Vela council met. The $987 million vote is {when}.",
@@ -596,11 +598,11 @@ def test_pipeline_builds_the_list_with_no_generate_calls(tmp_path, monkeypatch):
     html, status, stub, event = _run_pipeline(tmp_path, monkeypatch, "30")
     when = f"{event:%B} {event.day}"
     assert status["status"] == "ok"
-    assert status["dates_ahead"] == {"new": 2, "shown": 2}
+    assert status["dates_ahead"] == {"new": 1, "shown": 1}
     assert "Dates ahead" in html
     assert f"{event:%b} {event.day}</span> — " in html
     assert f"The Fictland water treaty expires on {when}." in html
-    assert ">Port Vela ferry vote</a>" in html  # validator-dropped sentence not used
+    assert "Port Vela ferry" not in html.split("Dates ahead")[1].split("</ul>")[0]
     assert "$987 million" not in html.split("Dates ahead")[1].split("</ul>")[0]
     assert "Examplia council met" not in html.split("Dates ahead")[1].split("</ul>")[0]
 
