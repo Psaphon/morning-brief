@@ -1,0 +1,36 @@
+# For the stack: GitHub repos whose new releases are listed on the page (after Dates ahead).
+# Read by src/fetchers/releases.py; STACK_RELEASES_FILE points to another file and
+# STACK_RELEASES_MAX (default 8, 0 turns it off) caps the lines. No model calls: releases are
+# never stored as articles, so signals, stories, Reading and Dates ahead never see them.
+#
+# Each [[repo]]:
+#   repo             = "owner/name" (fetched as https://github.com/<repo>/releases.atom)
+#   name             = shown name (default: the repo)
+#   major_minor_only = true skips patch releases (x.y.z with z > 0) unless they are
+#                      security releases (default false)
+
+[[repo]]
+repo = "ollama/ollama"
+name = "Ollama"
+
+[[repo]]
+repo = "anthropics/claude-code"
+name = "Claude Code"
+# Releases almost daily; only x.y.0 (and security patches) are worth a line.
+major_minor_only = true
+
+[[repo]]
+repo = "tailscale/tailscale"
+name = "Tailscale"
+
+[[repo]]
+repo = "binwiederhier/ntfy"
+name = "ntfy"
+
+[[repo]]
+repo = "astral-sh/ruff"
+name = "Ruff"
+
+[[repo]]
+repo = "comfyanonymous/ComfyUI"
+name = "ComfyUI"

@@ -227,6 +227,29 @@ source; the same event from a second source is listed as an extra link. `last_ru
 | `DATES_AHEAD_DAYS` | `30` days ahead of the run date (`0` turns the list off) |
 | `DATES_AHEAD_MAX` | `10` entries shown, nearest first |
 
+### For the stack
+
+A compact "For the stack" block after Dates ahead lists new GitHub releases of the tools the fleet
+runs (Ollama, Claude Code, Tailscale, ntfy, Ruff, ComfyUI; edit `config/stack-releases.toml`). Each
+repo's `releases.atom` is fetched along with the other feeds (15 s and 2 MB per repo, https to
+github.com only; a renamed repo's redirect within github.com is followed). No model calls: each line
+shows the name, the newest version (linked), a security mark, one highlight taken from the notes in
+code (at most 20 words) and the age. New means published since that repo's last shown release and at
+most 3 days old (a repo's first run: the last 24 hours); several new releases become one line with
+"+N more". Prerelease tags are skipped, and `major_minor_only = true` skips patch releases. A release
+whose notes mention a CVE or GHSA id, a security fix or release, or a vulnerability is marked
+security, listed first and never skipped or cut by the cap. Releases are never stored as articles,
+so signals, stories, Reading and Dates ahead never see them. What was shown is saved only after the
+page is built; a same-day re-run shows the same list. `last_run.json` reports
+`releases: {repos, failed, shown, security}`.
+
+| Setting | Default |
+|---|---|
+| `STACK_RELEASES_FILE` | `config/stack-releases.toml` (`[[repo]]` entries: `repo`, optional `name`, `major_minor_only`) |
+| `STACK_RELEASES_MAX` | `8` lines (`0` turns the block off and nothing is fetched) |
+
+The Cloudflare and Ollama blogs are ordinary feeds in `docs/FEEDS.md`, in the `reader` lane only.
+
 ### Feed lanes
 
 Each feed has lanes in `config/feed_lanes.toml`: `reader` (briefing and page), `signals` (per-ticker

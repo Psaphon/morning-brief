@@ -49,6 +49,10 @@
         .dates-ahead-list { list-style: none; margin: 0; padding: 0; }
         .dates-ahead-list li { margin: 6px 0; line-height: 1.5; }
         .dates-ahead-list .when { font-weight: 600; white-space: nowrap; }
+        .stack-list { list-style: none; margin: 0; padding: 0; }
+        .stack-list li { margin: 6px 0; line-height: 1.5; }
+        .stack-list .name { font-weight: 600; }
+        .stack-list .security { color: var(--red); font-weight: 600; }
         .section h2 {
             font-size: 1.1rem;
             font-weight: 600;
@@ -455,6 +459,17 @@
         <ul class="dates-ahead-list">
             {% for d in dates_ahead %}
             <li><span class="when">{{ d.label }}</span> — {% if d.url %}<a href="{{ d.url }}" rel="noopener">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %}{% if d.source %} <span class="source">{{ d.source }}</span>{% endif %}{% for a in d.also %} · <a href="{{ a.url }}" rel="noopener" class="source">{{ a.source or "Also" }}</a>{% endfor %}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if stack %}
+    <div class="section stack">
+        <h2>For the stack</h2>
+        <ul class="stack-list">
+            {% for s in stack %}
+            <li><span class="name">{{ s.name }}</span> {% if s.url %}<a href="{{ s.url }}" rel="noopener">{{ s.version }}</a>{% else %}{{ s.version }}{% endif %}{% if s.security %} <span class="security">security</span>{% endif %}{% if s.more %} <span class="source">+{{ s.more }} more</span>{% endif %}{% if s.highlight %} — {{ s.highlight }}{% endif %} <span class="source">{{ s.age }}</span></li>
             {% endfor %}
         </ul>
     </div>

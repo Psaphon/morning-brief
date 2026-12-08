@@ -198,6 +198,17 @@ CREATE TABLE IF NOT EXISTS dates_ahead (
 );
 CREATE INDEX IF NOT EXISTS idx_dates_ahead_date ON dates_ahead(date, first_seen);
 
+-- For the stack (src/fetchers/releases.py): per GitHub repo, the newest release shown and
+-- the day it was shown. Releases are never articles. ``prev_shown`` is the value before
+-- ``shown_on``, so a same-day re-run shows the same list. Timestamps are ISO-8601 UTC.
+CREATE TABLE IF NOT EXISTS stack_releases (
+    repo TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL,
+    last_shown TEXT,
+    shown_on TEXT,
+    prev_shown TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_fetched ON articles(fetched_at);

@@ -65,6 +65,8 @@ This is the living registry of all data sources. Update status as feeds are test
 | DevOps.com | `https://devops.com/feed/` | broken | 403 Forbidden: blocks automated access (The New Stack covers the area) |
 | TLDR Newsletter | TBD — check for RSS | untested | Daily dev news digest |
 | Changelog | `https://changelog.com/feed` | active | Dev news podcast/blog |
+| Cloudflare Blog | `https://blog.cloudflare.com/rss/` | active | Edge, networking, security (reader-only) |
+| Ollama Blog | `https://ollama.com/blog/rss.xml` | active | Local model runtime; ~64 entries going back years (reader-only) |
 
 ### Art / Ceramics / Visual
 

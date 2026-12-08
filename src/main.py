@@ -23,6 +23,7 @@ from .db import Database
 from .fetchers.art import fetch_daily_artwork
 from .fetchers.crypto import fetch_all_crypto
 from .fetchers.financial import fetch_all_financial
+from .fetchers.releases import ReleasesRun, RepoResult
 from .fetchers.rss import fetch_all_feeds
 from .http import make_client
 from .processors.dates_ahead import DatesAheadRun, update_and_load
@@ -308,6 +309,46 @@ def _dates_ahead(config, db, candidates, sections, lanes, today: str, run: Dates
         return []
 
 
+async def _fetch_stack_releases(config, run: ReleasesRun) -> list[RepoResult]:
+    """Stage 1: the stack repos' release feeds; [] when off or on error. Never raises."""
+    if config.stack_releases_max <= 0:
+        return []
+    try:
+        from .fetchers.releases import fetch_releases, load_repos
+
+        specs = load_repos(config.stack_releases_file)
+        run.repos = len(specs)
+        results = await fetch_releases(specs)
+        run.failed = sum(1 for r in results if not r.ok)
+        return results
+    except Exception:
+        logger.exception("Stack releases fetch failed; the page is built without them")
+        return []
+
+
+def _stack_lines(config, db, results, now: datetime, run: ReleasesRun) -> list[dict]:
+    """The For the stack lines (no model calls, state not written); [] on any error."""
+    try:
+        from .fetchers.releases import build
+
+        return build(db, results, now, config.stack_releases_max, run)
+    except Exception:
+        logger.exception("Stack releases failed; the page is built without them")
+        return []
+
+
+def _save_stack_state(db, results, lines: list[dict], now: datetime) -> None:
+    """Record the shown releases; called only after the page is built. Never raises."""
+    if not results:
+        return
+    try:
+        from .fetchers.releases import save_state
+
+        save_state(db, results, lines, now)
+    except Exception:
+        logger.exception("Stack releases state not saved; the next run shows them again")
+
+
 async def run_pipeline() -> None:
     """Execute the full Morning Brief pipeline."""
     config = load_config()
@@ -336,7 +377,9 @@ async def run_pipeline() -> None:
         # Stage 1: Fetch all data sources in parallel
         logger.info("Stage 1: Fetching data sources...")
 
+        stack_run = ReleasesRun()
         async with make_client() as client:
+            releases_task = _fetch_stack_releases(config, stack_run)
             rss_task = fetch_all_feeds(config.feeds_path, lanes.extra_feeds, lanes.kinds)
             financial_task = fetch_all_financial(
                 client,
@@ -349,8 +392,8 @@ async def run_pipeline() -> None:
                 etherscan_key=config.api_keys.etherscan,
             )
 
-            raw_articles, financial_data, crypto_data = await asyncio.gather(
-                rss_task, financial_task, crypto_task
+            raw_articles, financial_data, crypto_data, stack_results = await asyncio.gather(
+                rss_task, financial_task, crypto_task, releases_task
             )
 
         logger.info("Fetched %d raw articles", len(raw_articles))
@@ -622,6 +665,9 @@ async def run_pipeline() -> None:
         dates_ahead = _dates_ahead(
             config, db, dates_candidates, sections, lanes, story_day, dates_run
         )
+        # For the stack: release lines from the feeds fetched in Stage 1 (never articles).
+        stack_now = datetime.now(timezone.utc)
+        stack = _stack_lines(config, db, stack_results, stack_now, stack_run)
 
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
@@ -650,6 +696,7 @@ async def run_pipeline() -> None:
             show_headlines=config.headlines_list,
             section_titles=titles,
             dates_ahead=dates_ahead,
+            stack=stack,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 
@@ -661,7 +708,10 @@ async def run_pipeline() -> None:
             briefing=briefing,
             section_titles=titles,
             dates_ahead=dates_ahead,
+            stack=stack,
         )
+        # Only now that the page is built: a failed run must not lose releases.
+        _save_stack_state(db, stack_results, stack, stack_now)
 
         # Stage 5: Deploy to gh-pages (if enabled)
         if config.deploy_enabled:
@@ -718,6 +768,7 @@ async def run_pipeline() -> None:
             timing=timing,
             art=art_run.metadata(),
             dates_ahead=dates_run.metadata(),
+            releases=stack_run.metadata(),
             **writer_status,
         )
 

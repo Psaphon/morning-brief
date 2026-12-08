@@ -79,6 +79,14 @@ lanes = ["reader", "signals"]
 [feeds."Changelog"]
 lanes = ["reader", "signals"]
 
+# Stack blogs (stack-feeds): reader-only, so signals input is unchanged.
+
+[feeds."Cloudflare Blog"]
+lanes = ["reader"]
+
+[feeds."Ollama Blog"]
+lanes = ["reader"]
+
 # Art feeds: art news is retired (art-of-the-day), so they feed the Reading list
 # instead of the reader; their signals lane is unchanged.
 

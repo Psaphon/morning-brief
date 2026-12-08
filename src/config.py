@@ -216,6 +216,9 @@ class Config:
     reading_count: int = 6
     dates_ahead_days: int = 30  # DATES_AHEAD_DAYS; 0 turns the list off
     dates_ahead_max: int = 10  # DATES_AHEAD_MAX: entries shown
+    # For the stack (src/fetchers/releases.py): repo list, and lines shown (0 turns it off)
+    stack_releases_file: Path = Path("config/stack-releases.toml")
+    stack_releases_max: int = 8
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -371,6 +374,10 @@ def load_config() -> Config:
         reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
         dates_ahead_days=_int_env("DATES_AHEAD_DAYS", 30),
         dates_ahead_max=_int_env("DATES_AHEAD_MAX", 10),
+        stack_releases_file=Path(
+            os.environ.get("STACK_RELEASES_FILE", "").strip() or "config/stack-releases.toml"
+        ),
+        stack_releases_max=_int_env("STACK_RELEASES_MAX", 8),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],
