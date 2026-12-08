@@ -128,11 +128,12 @@ or judgmental wording (for example "X doubled down on <loaded description>"), el
 For an evaluative claim, neutral is the same claim stated as a concrete action with no \
 judgment ("X announced <concrete action>"); use "" when tone is neutral. This applies the \
 same way whoever the subject is. Keep the loaded words only in text, as the source's wording.
-- qualified_numbers: up to 5 figures whose meaning depends on a condition, as {{number, \
-qualifier}}. number is copied as written; qualifier is the article's own words (at most 8) \
-that change what it means, such as proposed, pending, estimated, up to, if approved, already \
-paid, per year, over ten years, alleged. Example: "Port Vela would spend up to $3 million on \
-the pier" gives {{"number": "$3 million", "qualifier": "up to"}}. Use [] when no figure has one.
+- qualified_numbers: up to 5 figures that come with a condition, as {{number, qualifier}}, \
+both copied from the article (qualifier at most 8 words). A condition is wording such as \
+proposed, requested, pending, if approved, estimated, forecast, up to, already paid, per year, \
+over ten years or alleged. Example: "Port Vela would spend up to $3 million on the pier" gives \
+{{"number": "$3 million", "qualifier": "up to"}}. A description of what the figure counts is \
+not a condition. Use [] if no figure has one.
 - section: where a reader would look for this story, by what it is about and not by the \
 source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
 sports, reading (essays, long reads, book and culture pieces) or drop (no national or \

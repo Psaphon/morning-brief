@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_FAMILIES_PATH = Path(__file__).resolve().parents[2] / "config" / "qualifier-families.toml"
 REASON = "qualifier"
+NEAR_CHARS = 120  # a condition sits next to its number
 MODES = ("enforce", "warn", "off")
 
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "″": '"', "′": "'"})
@@ -109,19 +110,33 @@ def clean_qualified_numbers(value: Any, article_text: str | None) -> list[dict[s
     """The model's ``qualified_numbers``, cleaned against the article it read.
 
     Never raises: a malformed item is dropped and a malformed field becomes ``[]``. An
-    item is kept only if both its number and its qualifier occur in *article_text* (case,
-    whitespace and quote style ignored), so an invented qualifier never reaches a writer.
+    item is kept only if its qualifier is a condition (``family_of``) and occurs in
+    *article_text* near its number (case, whitespace and quote style ignored), so neither
+    an invented qualifier nor a plain description reaches a writer.
     Without *article_text* nothing can be checked and the result is ``[]``.
     """
     if not article_text:
         return []
     kept: list[dict[str, str]] = []
     for item in qualified_from(value if isinstance(value, list) else []):
-        if occurs(item.number, article_text) and occurs(item.qualifier, article_text):
+        if family_of(item.qualifier) and occur_together(item, article_text):
             kept.append({"number": item.number, "qualifier": item.qualifier})
         else:
-            logger.debug("Dropping qualified number not found in the article: %s", item)
+            logger.debug("Dropping qualified number (no condition, or not found): %s", item)
     return kept
+
+
+def occur_together(item: Qualified, article_text: str) -> bool:
+    """True if the qualifier occurs within ``NEAR_CHARS`` of the number in the article."""
+    text, number = normalize(article_text), normalize(item.number)
+    start = text.find(number)
+    while start >= 0:
+        window = text[max(0, start - NEAR_CHARS) : start + len(number) + NEAR_CHARS]
+        # occurs() on the window's tail end: a cut word there can only hide a match.
+        if occurs(number, text[start : start + len(number) + 4]) and occurs(item.qualifier, window):
+            return True
+        start = text.find(number, start + 1)
+    return False
 
 
 def condition_lines(value: Any) -> list[str]:
@@ -268,18 +283,28 @@ def content_stems(text: str) -> set[str]:
 @dataclass(frozen=True)
 class Family:
     name: str
-    entries: tuple[str, ...]
+    triggers: tuple[str, ...]  # a qualifier using one is a condition of this family
+    words: tuple[str, ...] = ()  # more wording that keeps the condition in a sentence
 
-    def hits(self, text: str) -> int:
-        """How many of the family's entries *text* uses."""
+    def keeps(self, text: str) -> bool:
+        """True if *text* uses any wording of the family."""
+        return self._hits(text, self.triggers + self.words) > 0
+
+    def triggered(self, text: str) -> int:
+        """How many of the family's triggers *text* uses."""
+        return self._hits(text, self.triggers)
+
+    @staticmethod
+    def _hits(text: str, entries: Sequence[str]) -> int:
         norm = normalize(text)
         stems = {stem(w) for w in _words(norm)}
         count = 0
-        for entry in self.entries:
+        for entry in entries:
             if entry.startswith("-"):
                 found = re.search(rf"\w{re.escape(entry)}s?(?!\w)", norm)
-            elif " " in entry:
-                found = re.search(rf"(?<!\w){re.escape(entry)}(?!\w)", norm)
+            elif " " in entry or entry.endswith("ly"):  # "yearly" would stem to "year"
+                pattern = re.escape(entry).replace(r"\*", r"(?:[\w-]+ ){0,2}[\w-]+")
+                found = re.search(rf"(?<!\w){pattern}(?!\w)", norm)
             else:
                 found = stem(entry) in stems
             count += bool(found)
@@ -299,10 +324,13 @@ def load_families(path: Path = DEFAULT_FAMILIES_PATH) -> tuple[Family, ...]:
         return ()
     out: list[Family] = []
     for name, body in families.items():
-        words = body.get("words") if isinstance(body, dict) else None
-        if isinstance(words, list):
-            entries = tuple(normalize(w) for w in words if isinstance(w, str) and w.strip())
-            out.append(Family(str(name), entries))
+        if not isinstance(body, dict) or not isinstance(body.get("triggers"), list):
+            continue
+        triggers, words = (
+            tuple(normalize(w) for w in body.get(key) or () if isinstance(w, str) and w.strip())
+            for key in ("triggers", "words")
+        )
+        out.append(Family(str(name), triggers, words))
     return tuple(out)
 
 
@@ -312,10 +340,13 @@ def _default_families() -> tuple[Family, ...]:
 
 
 def family_of(qualifier: str, families: Sequence[Family] | None = None) -> Family | None:
-    """The one family whose words *qualifier* uses most (ties: the first), or None."""
+    """The one family whose triggers *qualifier* uses most (ties: the first), or None.
+
+    None means the phrase is a description, not a condition.
+    """
     best, best_hits = None, 0
     for family in _default_families() if families is None else families:
-        hits = family.hits(qualifier)
+        hits = family.triggered(qualifier)
         if hits > best_hits:
             best, best_hits = family, hits
     return best
@@ -328,7 +359,7 @@ def keeps_condition(
     if content_stems(sentence) & content_stems(qualifier):
         return True
     family = family_of(qualifier, families)
-    return family is not None and family.hits(sentence) > 0
+    return family is not None and family.keeps(sentence)
 
 
 # --- the check -------------------------------------------------------------------------

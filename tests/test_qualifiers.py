@@ -142,7 +142,7 @@ def test_prompt_has_one_rule_with_one_fictional_example():
     text = EXTRACTION_PROMPT.format(title="", source="", category="", published="", text="")
     assert '"Port Vela would spend up to $3 million on the pier"' in text
     assert '{"number": "$3 million", "qualifier": "up to"}' in text
-    assert "Use [] when no figure has one." in text
+    assert "Use [] if no figure has one." in text
     for word in ("proposed", "pending", "estimated", "if approved", "already paid", "alleged"):
         assert word in text
 
@@ -235,11 +235,35 @@ def test_missing_field_and_missing_text_give_empty():
 
 
 def test_at_most_five_items_and_no_repeats():
-    items = [PAID, PAID] + [{"number": "1,870", "qualifier": "reviewed"}] * 2
-    items += [{"number": f"{n},000", "qualifier": "proposed"} for n in range(101, 106)]
-    text = ARTICLE_TEXT + " " + " ".join(f"{n},000" for n in range(101, 106))
+    items = [PAID, PAID]
+    items += [{"number": f"{n},000", "qualifier": "proposed"} for n in range(101, 107)]
+    text = ARTICLE_TEXT + " " + " ".join(f"A proposed {n},000." for n in range(101, 107))
     got = clean_qualified_numbers(items, text)
-    assert len(got) == 5 and got[:2] == [PAID, {"number": "1,870", "qualifier": "reviewed"}]
+    assert len(got) == 5 and got[0] == PAID
+
+
+@pytest.mark.parametrize(
+    ("number", "qualifier", "kept"),
+    [
+        # Shapes the local model really returned (2026-12-08 check): descriptions, not
+        # conditions. Enforcing them would drop good sentences.
+        ("163,000", "light years away", False),
+        ("39 percent", "of the vote", False),
+        ("$600 million", "nearly", False),
+        ("100", "days into its five-year mission", False),
+        ("33%", "pending", True),
+        ("$45 billion", "over the next five years", True),
+        ("$475", "per share", True),
+    ],
+)
+def test_only_real_conditions_are_kept(number: str, qualifier: str, kept: bool):
+    item = {"number": number, "qualifier": qualifier}
+    assert bool(clean_qualified_numbers([item], f"It was {number} {qualifier}.")) is kept
+
+
+def test_a_condition_far_from_its_number_is_not_its_condition():
+    text = "The plan is proposed. " + "The council met again. " * 12 + "It counted 4,200 trees."
+    assert clean_qualified_numbers([{"number": "4,200", "qualifier": "proposed"}], text) == []
 
 
 async def test_real_extraction_keeps_only_grounded_items():
@@ -451,11 +475,12 @@ def test_one_family_per_qualifier_chosen_by_its_words():
     assert family_of("for the first phase", families) is None
 
 
-def test_no_family_needs_a_shared_content_word_with_stemming():
+def test_shared_content_word_with_stemming_or_family_wording():
     article = _article([{"number": "$9 million", "qualifier": "subject to approval"}])
-    assert family_of("subject to approval") is None
+    assert family_of("for the first phase") is None
     assert check_sentence("Once approved, the grant is $9 million.", [article]) is None
-    assert check_sentence("The grant would be $9 million.", [article]) is not None
+    assert check_sentence("The grant would be $9 million.", [article]) is None
+    assert check_sentence("The grant is $9 million.", [article]) is not None
     assert keeps_condition("It covers the first phases.", "for the first phase")
 
 

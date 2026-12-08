@@ -2158,7 +2158,7 @@ Numbers keep their conditions (pending, already paid, estimated, proposed, if ap
 | `src/summarizers/claude_writer.py`, `src/stories/writer.py` | Modify | prompt rule, "Conditions" lines, chunk check and drop reason |
 | `src/summarizers/writer.py` | Modify | per-section drop stats include new reasons |
 | `src/validators/qualifiers.py` | Create | number/qualifier check |
-| `config/qualifier-families.toml` | Create | qualifier families |
+| `config/qualifier-families.toml` | Create | qualifier families: the closed list of conditions that count |
 | `src/validators/grounding.py`, `src/config.py` | Modify | `QUALIFIER_CHECK` |
 | `src/db.py` | Modify | load stored `qualified_numbers` |
 | `src/summarizers/bakeoff.py`, `src/cli.py` | Modify | `bakeoff --qualifiers`: capture, precision, control arm |
@@ -2169,6 +2169,7 @@ Numbers keep their conditions (pending, already paid, estimated, proposed, if ap
 
 ### Key Decisions
 
+- **A closed list of conditions.** On 68 live articles the local model returned 138 "qualifiers", nearly all plain descriptions ("light years away", "of the vote"). Only phrases that use a family trigger, next to their number, are kept.
 - **Drop, don't fix:** the validator drops a qualifier-less sentence rather than trying to repair it. That's cheap, and a missing sentence is better than a misleading one.
 - **Measure the model:** qualifier capture depends on the model's behavior, so it's tracked as a bakeoff score rather than asserted as a pass/fail unit test.
 

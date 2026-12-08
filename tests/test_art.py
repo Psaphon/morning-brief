@@ -999,7 +999,7 @@ def test_terminal_art_block(capsys):
 # Updated on purpose by qualifier-fidelity: the prompt gained the one qualified_numbers
 # rule and the schema the qualified_numbers field (required of the model, after claims).
 # Nothing else in either changed.
-EXTRACTION_PROMPT_SHA = "e7e865237fb8899d1842faa4d437fb0c24571ca1c5c8a2278803bb5a40f9f239"
+EXTRACTION_PROMPT_SHA = "637e3c2d7a1e66df22fcd16deb418f87a154d46d30ea2b7d16945f8f4a708f8d"
 EXTRACTION_SCHEMA_SHA = "5ca4a0ed1948b3534c1d1af1cc87daeceda19b89a71032fa3925cd26104dc0b6"
 BASE_SCHEMA_SHA = "799f641cbd0520fc4fad5875f85e4405ad94944c8b56f47657536e2d9c030f51"
 
