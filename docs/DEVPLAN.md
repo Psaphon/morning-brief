@@ -2003,7 +2003,7 @@ Replace the DeFi TVL block with a short "Economy at a glance": a few indicators 
 
 **Branch:** `feature/art-of-the-day`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
@@ -2012,29 +2012,36 @@ Replace art-news listings with one public-domain artwork chosen to resonate with
 
 ### Acceptance Criteria
 
-- [ ] **Theme call:** after the sections are written, one Claude call reads them and returns `theme` (a general human idea or feeling, at most 8 words), `why` (at most 40 words) and 3–5 `search_terms`. The prompt forbids themes about a named victim, a specific death or tragedy, or a political side. A stub-client test checks the prompt carries these rules.
-- [ ] **Museum search:** the Art Institute of Chicago API and The Met Collection API are searched (no keys). Only candidates flagged public domain with an image qualify; a non-public-domain fixture candidate is rejected.
-- [ ] **Hosting:** the chosen image is downloaded at build, resized and re-encoded under a size cap from config (default 1600 px long edge, 500 KB), and served with the page. No hotlinking.
-- [ ] **Note call:** a second Claude call, given the artwork's metadata, writes a 2–3 sentence note linking it to the theme. That makes at most 2 calls.
-- [ ] **Render:** the image, title, artist, date, museum credit with a link to the object page, the theme and the note.
-- [ ] **Fallback:** if a museum API fails or nothing qualifies, the section is omitted, exit 0
-- [ ] **Art news retired:** the art-news section is removed; its feeds follow the Open Questions default
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] **Theme call:** after the sections are written, one Claude call reads the day's written section and story texts (marked as data) and returns `theme` (a general human idea or feeling, at most 8 words), `why` (at most 40 words) and 3–5 `search_terms` (objects, scenes, gestures, weather). The prompt forbids themes about a named victim, a specific death or tragedy, or a political side. The reply is parsed strictly, and the theme is checked in code too: at most 8 words, no digits, no name of a person from today's extractions. A failing theme means no theme. A stub-client test checks the prompt carries these rules.
+- [x] **Museum search:** the Art Institute of Chicago API (text match required with an Elasticsearch `bool`/`must`, low scores dropped) and The Met Collection API (`/v1.1/search`, since `/v1/search` answers 410; each object's own `isPublicDomain` checked) are searched for each term, no keys. Only public-domain works with an image qualify; at most 8 candidates, from at least 2 terms when possible, no artist twice. At most 30 requests and 60 s a run. Works shown in the last 60 days are skipped (`artworks` gains `museum`, `object_id`, `shown_on` and `details`, upgraded in place). The same date and replies give the same candidates.
+- [x] **Hosting:** the chosen image is downloaded at build (https, the two museums' image hosts only, also after redirects, at most 15 MB; JPEG, PNG or WebP up to 50 megapixels), re-encoded as a metadata-free JPEG within `ART_MAX_EDGE` (1200 px) and `ART_MAX_KB` (200), lowering quality then size, and written as `data/output/art-<sha256[:12]>.jpg` (older ones removed). `scripts/deploy-dashboard.sh` copies only the art file the page references and removes other art files from the deploy tree. No hotlinking. On failure the next candidate is tried, at most 3.
+- [x] **Note call:** a second Claude call, given the theme and the candidates' metadata (id, title, artist, date, medium, tags), returns `{id, note}`: the id must be a candidate's, the note 2–3 sentences and at most 70 words, every number and name grounded in the metadata or the theme. A failed note is dropped and the picked work is shown with the theme. At most 2 calls a day, each after the spend-cap check, no retries; a same-day re-run reuses the stored work with no calls.
+- [x] **Render:** one art block replaces "Daily Art" on the page and in the terminal: the image (hosted file only, alt text, width and height, lazy loading), title, artist, date, museum credit linking to the https object page, the theme and the note, all escaped.
+- [x] **Fallback:** without Claude (local writer, no key, cap reached, no valid theme) a date-seeded public-domain Met work from the general and ceramics searches, with no theme or note. If a museum API fails or nothing qualifies, the block is omitted, exit 0. Any exception is logged and the page is built without art. `last_run.json` gets `art: {status, museum, calls, reason}` (`themed`, `plain`, `none`); three `none` runs in a row log one ERROR.
+- [x] **Art news retired:** section `art` gets `into = "reading"`: after extraction its articles join the Reading pool instead of forming a section. Art-category feeds move from the `reader` lane to `reading`, their `signals` lane unchanged. Art is not a section, a story or a headline group, and the extraction prompt and schema are byte-identical (tested).
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/art/theme.py` | Create | theme and note Claude calls |
-| `src/fetchers/art.py` | Modify | extend the existing date-seeded Met fetcher: theme search terms, AIC search, public-domain filter |
-| `src/art/image.py` | Create | download, resize, cap |
-| `templates/dashboard.html` + `src/publishers/html.py` | Modify | art block |
-| `tests/test_art.py` | Create | stub APIs and stub Claude |
+| `src/art/theme.py` | Create | theme and pick-and-note prompts, strict parsing, theme and note checks |
+| `src/art/daily.py` | Create | the day's flow: calls, cap, candidates, image, fallback, reuse, `none` streak |
+| `src/art/image.py` | Create | checked download, re-encode under the caps, `art-<hash>.jpg` |
+| `src/fetchers/art.py` | Modify | Met v1.1 and AIC searches, public-domain filter, candidates, request budget, plain pick |
+| `src/db.py` | Modify | `artworks` columns (in-place upgrade), art block storage, 60-day keys, meta helpers |
+| `src/config.py` | Modify | `ART_ENABLED`, `ART_MAX_EDGE`, `ART_MAX_KB` |
+| `src/main.py`, `src/cli.py` | Modify | art stage after the briefing, `last_run.json`; CLI renders routed articles and today's art |
+| `templates/dashboard.html` + `src/publishers/html.py`, `src/publishers/terminal.py` | Modify | art block |
+| `src/processors/lanes.py`, `config/sections.toml`, `config/feed_lanes.toml` | Modify | `into = "reading"`; art feeds to the `reading` lane |
+| `scripts/deploy-dashboard.sh` | Modify | publish only the referenced art file |
+| `requirements.txt` | Modify | Pillow (CI and the Dockerfile install from it) |
+| `tests/test_art.py` | Modify | stub museums and Claude, real Pillow and render, deploy against a local bare repo |
 
 ### Notes
 
-Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-party trackers, so they'd be link-only at most. Network use is outbound HTTPS to the two museum APIs, with no credentials.
+Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-party trackers, so they'd be link-only at most. Network use is outbound HTTPS to the two museum APIs and their image hosts, with no credentials.
 
 ## Feature: visual-v2
 

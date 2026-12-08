@@ -5,6 +5,11 @@
 # Pushes the generated dashboard.html to the gh-pages branch.
 # Cloudflare Pages (or GitHub Pages) watches this branch and auto-deploys.
 #
+# The art of the day is a file next to the dashboard (art-<12 hex>.jpg). Only the
+# art files the page references are copied, and every other art-*.jpg is removed
+# from the deploy tree. The branch keeps every image in its history, which is why
+# they are small. No art file is fine.
+#
 # Usage:
 #   ./scripts/deploy-dashboard.sh                    # default: data/output/dashboard.html
 #   ./scripts/deploy-dashboard.sh /path/to/dashboard.html
@@ -55,6 +60,18 @@ fi
 
 # Copy dashboard and commit
 cp "$DASHBOARD" "$DEPLOY_DIR/index.html"
+
+# Art of the day: drop yesterday's image, copy the one(s) the page references.
+find "$DEPLOY_DIR" -maxdepth 1 -type f -name 'art-*.jpg' -delete
+ART_SRC_DIR=$(dirname "$DASHBOARD")
+for art in $({ grep -o 'art-[0-9a-f]\{12\}\.jpg' "$DASHBOARD" || true; } | sort -u); do
+    if [ -f "$ART_SRC_DIR/$art" ]; then
+        cp "$ART_SRC_DIR/$art" "$DEPLOY_DIR/$art"
+        log "Including $art"
+    else
+        log "WARNING: page references $art but it is not in $ART_SRC_DIR"
+    fi
+done
 
 # Copy Pages Functions if present (proxies /api/* to bound Workers)
 if [ -d "functions" ]; then

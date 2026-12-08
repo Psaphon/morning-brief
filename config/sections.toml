@@ -11,6 +11,9 @@
 # `allow_opinion = true` lets a section keep articles whose extraction `kind` is
 # `opinion` or `essay`; without it (the default, false) they are dropped from the
 # section. `promo` articles are always dropped.
+# `into = "<id>"` makes a section not a page section: after extraction its articles
+# join section <id> instead (art's articles join the Reading pool). Its id stays in the
+# list because the extraction prompt and schema name it.
 
 [[sections]]
 id = "us-politics"
@@ -41,6 +44,7 @@ id = "art"
 name = "Art / Ceramics / Visual"
 title = "Art"
 allow_opinion = true
+into = "reading"  # art news is retired: its articles join the Reading pool
 
 [[sections]]
 id = "science-space"

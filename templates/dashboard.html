@@ -121,41 +121,36 @@
         .health-list .status-dot.down { background: var(--red); }
         .health-list .response-time { color: var(--muted); }
 
-        /* Artwork */
-        .artwork-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 1rem;
-        }
+        /* Artwork block */
         .artwork-card {
+            margin: 0;
             background: var(--bg);
             border: 1px solid var(--border);
             border-radius: 6px;
             overflow: hidden;
         }
         .artwork-card img {
+            display: block;
             width: 100%;
-            max-height: 300px;
+            height: auto;
+            max-height: 70vh;
             object-fit: contain;
             background: #000;
         }
-        .artwork-card .artwork-info {
-            padding: 0.75rem;
-        }
+        .artwork-card .artwork-info { padding: 0.75rem; }
         .artwork-card .artwork-title {
             font-weight: 600;
             font-size: 0.95rem;
             margin-bottom: 0.25rem;
         }
-        .artwork-card .artwork-title a {
-            color: var(--text);
-            text-decoration: none;
-        }
-        .artwork-card .artwork-title a:hover { color: var(--accent); }
-        .artwork-card .artwork-meta {
+        .artwork-card .artwork-meta,
+        .artwork-card .art-credit {
             font-size: 0.8rem;
             color: var(--muted);
         }
+        .art-credit a { color: var(--accent); }
+        .art-theme { font-style: italic; margin: 0 0 0.75rem; }
+        .art-note { font-size: 0.9rem; line-height: 1.6; margin: 0.5rem 0; }
 
         /* Daily briefing */
         .briefing-text {
@@ -371,28 +366,22 @@
     </div>
     {% endif %}
 
-    {% if artworks %}
-    <div class="section">
-        <h2>Daily Art</h2>
-        <div class="artwork-grid">
-            {% for art in artworks %}
-            <div class="artwork-card">
-                {% if art.image_url %}
-                <img src="{{ art.image_url }}" alt="{{ art.title }}" loading="lazy">
-                {% endif %}
-                <div class="artwork-info">
-                    <div class="artwork-title">
-                        {% if art.source_url %}<a href="{{ art.source_url }}">{{ art.title }}</a>
-                        {% else %}{{ art.title }}{% endif %}
-                    </div>
-                    <div class="artwork-meta">
-                        {{ art.artist }}{% if art.date %}, {{ art.date }}{% endif %}
-                        {% if art.medium %}<br>{{ art.medium }}{% endif %}
-                    </div>
+    {% if art %}
+    <div class="section art-of-the-day">
+        <h2>Art of the day</h2>
+        {% if art.theme %}<p class="art-theme">{{ art.theme }}</p>{% endif %}
+        <figure class="artwork-card">
+            <img src="{{ art.src }}" alt="{{ art.alt }}" width="{{ art.width }}" height="{{ art.height }}" loading="lazy" decoding="async">
+            <figcaption class="artwork-info">
+                <div class="artwork-title">{{ art.title }}</div>
+                <div class="artwork-meta">
+                    {% if art.artist %}{{ art.artist }}{% endif %}{% if art.artist and art.date %}, {% endif %}{{ art.date }}
+                    {% if art.medium %}<br>{{ art.medium }}{% endif %}
                 </div>
-            </div>
-            {% endfor %}
-        </div>
+                {% if art.note %}<p class="art-note">{{ art.note }}</p>{% endif %}
+                <div class="art-credit">{% if art.url %}<a href="{{ art.url }}" rel="noopener">{{ art.credit or "Museum page" }}</a>{% else %}{{ art.credit }}{% endif %}</div>
+            </figcaption>
+        </figure>
     </div>
     {% endif %}
 

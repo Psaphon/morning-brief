@@ -61,6 +61,9 @@ class Sections:
     collapsed: frozenset[str] = frozenset()
     allow_opinion: frozenset[str] = frozenset()
     titles: dict[str, str] = field(default_factory=dict)  # id -> optional reader title
+    # id -> id of the section its articles join after extraction (``into``). Such a
+    # section is not a page section: e.g. art's articles join the Reading pool.
+    into: dict[str, str] = field(default_factory=dict)
 
     def title_of(self, name: str) -> str:
         """The reader title for section *name*; the name itself when it has none.
@@ -80,8 +83,12 @@ class Sections:
                 return sid
         return None
 
+    def resolve(self, sid: str | None) -> str | None:
+        """The section an article named *sid* ends up in (``into`` followed once)."""
+        return self.into.get(sid, sid) if sid is not None else None
+
     def display_order(self) -> list[str]:
-        return [name for sid, name in self.names.items() if sid != DROP]
+        return [name for sid, name in self.names.items() if sid != DROP and sid not in self.into]
 
 
 def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
@@ -93,6 +100,7 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
     collapsed: set[str] = set()
     allow_opinion: set[str] = set()
     titles: dict[str, str] = {}
+    into: dict[str, str] = {}
     for entry in entries:
         sid, name = entry.get("id"), entry.get("name")
         if not (isinstance(sid, str) and sid and isinstance(name, str) and name):
@@ -109,13 +117,21 @@ def load_sections(path: Path = DEFAULT_SECTIONS_PATH) -> Sections:
             collapsed.add(sid)
         if entry.get("allow_opinion") is True:
             allow_opinion.add(sid)
+        if "into" in entry:
+            if not (isinstance(entry["into"], str) and entry["into"]):
+                raise ValueError(f"{path}: section {sid!r} has an empty or non-string into")
+            into[sid] = entry["into"]
     if DROP not in names:
         raise ValueError(f"{path}: the list must include {DROP!r}")
+    for sid, target in into.items():
+        if target not in names or target in (sid, DROP) or target in into:
+            raise ValueError(f"{path}: section {sid!r} has into = {target!r}, not a page section")
     return Sections(
         names=names,
         collapsed=frozenset(collapsed),
         allow_opinion=frozenset(allow_opinion),
         titles=titles,
+        into=into,
     )
 
 
@@ -148,12 +164,16 @@ def route_articles(
     *kinds* maps article id to the extraction's ``kind``. ``promo`` is dropped like
     ``drop``; ``opinion`` and ``essay`` are dropped from sections that do not set
     ``allow_opinion``. A missing or unknown kind counts as ``news``.
+
+    A section with ``into`` hands its articles to that section (art joins Reading), so
+    the kind rule applies to the section they end up in.
     """
     routed: list[dict[str, Any]] = []
     for article in articles:
         sid = extracted.get(article.get("id"))
         if sid not in sections.names:
             sid = sections.default_for(article.get("category") or "")
+        sid = sections.resolve(sid)
         if sid == DROP:
             continue
         kind = (kinds or {}).get(article.get("id"))

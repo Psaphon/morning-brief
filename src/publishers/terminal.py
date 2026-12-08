@@ -16,6 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..processors.lanes import section_titles as load_section_titles
+from .html import art_block
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ def render_terminal(
     articles: list[dict[str, Any]],
     market_data: list[dict[str, Any]],
     health_checks: list[dict[str, Any]],
-    artworks: list[dict[str, Any]] | None = None,
+    art: dict[str, Any] | None = None,
     briefing: str | None = None,
     max_articles_per_category: int = 5,
     section_titles: dict[str, str] | None = None,
@@ -62,24 +63,28 @@ def render_terminal(
         console.print(Panel(briefing, title="[bold]Today's Briefing[/bold]", border_style="yellow"))
         console.print()
 
-    # Daily artwork
-    if artworks:
-        for art in artworks:
-            title = art.get("title", "Untitled")
-            artist = art.get("artist", "Unknown")
-            date = art.get("date", "")
-            medium = art.get("medium", "")
-            url = art.get("source_url", "")
-
-            lines = [f"[bold]{title}[/bold]"]
-            lines.append(f"  {artist}" + (f", {date}" if date else ""))
-            if medium:
-                lines.append(f"  [dim]{medium}[/dim]")
-            if url:
-                lines.append(f"  [dim]{url}[/dim]")
-
-            content = "\n".join(lines)
-            console.print(Panel(content, title="[bold]Daily Art[/bold]", border_style="magenta"))
+    # Art of the day (same block as the page; museum text is escaped for Rich)
+    block = art_block(art)
+    if block:
+        lines = []
+        if block["theme"]:
+            lines.append(f"[italic]{escape(block['theme'])}[/italic]")
+            lines.append("")
+        lines.append(f"[bold]{escape(block['title'])}[/bold]")
+        byline = ", ".join(x for x in (block["artist"], block["date"]) if x)
+        if byline:
+            lines.append(f"  {escape(byline)}")
+        if block["medium"]:
+            lines.append(f"  [dim]{escape(block['medium'])}[/dim]")
+        if block["note"]:
+            lines.append("")
+            lines.append(escape(block["note"]))
+        credit = " ".join(x for x in (block["credit"], block["url"]) if x)
+        if credit:
+            lines.append(f"  [dim]{escape(credit)}[/dim]")
+        console.print(
+            Panel("\n".join(lines), title="[bold]Art of the day[/bold]", border_style="magenta")
+        )
         console.print()
 
     # Market overview

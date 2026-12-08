@@ -32,7 +32,6 @@ CATEGORY_ORDER = [
     "World News",
     "Crypto / Web3 / ReFi",
     "Software Dev / DevOps / AI / ML",
-    "Art / Ceramics / Visual",
     "Science / Space",
     "Sports",
     "Reading",
@@ -86,6 +85,49 @@ def _http_url(value: Any) -> str:
     """The URL if it is http(s), else "" (no javascript:, data: or other schemes)."""
     url = str(value or "").strip()
     return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
+
+
+# Art of the day: the image is a hosted file next to the page, never a museum URL; the
+# credit links only to the two museums' object pages.
+ART_FILE_RE = re.compile(r"^art-[0-9a-f]{12}\.jpg$")
+ART_PAGE_HOSTS = frozenset({"www.metmuseum.org", "www.artic.edu"})
+
+
+def art_block(art: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The art block to render, or None when it has no hosted image file.
+
+    ``src`` is the hosted file name only; the credit link is kept only when it is an
+    https object page of one of the two museums. Text is escaped by the template.
+    """
+    if not art or not ART_FILE_RE.match(str(art.get("image_file") or "")):
+        return None
+    try:
+        width, height = int(art.get("width") or 0), int(art.get("height") or 0)
+    except (TypeError, ValueError):
+        return None
+    if width <= 0 or height <= 0:
+        return None
+    url = str(art.get("source_url") or "").strip()
+    parts = urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ART_PAGE_HOSTS:
+        url = ""
+    title = str(art.get("title") or "Untitled")
+    artist = str(art.get("artist") or "")
+    alt = str(art.get("alt") or "") or (f"{title}, by {artist}" if artist else title)
+    return {
+        "src": art["image_file"],
+        "width": width,
+        "height": height,
+        "alt": alt,
+        "title": title,
+        "artist": artist,
+        "date": str(art.get("date") or ""),
+        "medium": str(art.get("medium") or ""),
+        "credit": str(art.get("credit") or ""),
+        "url": url,
+        "theme": str(art.get("theme") or ""),
+        "note": str(art.get("note") or ""),
+    }
 
 
 def duplicate_groups(articles: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -349,7 +391,7 @@ def render_dashboard(
     articles: list[dict[str, Any]],
     market_data: list[dict[str, Any]],
     health_checks: list[dict[str, Any]],
-    artworks: list[dict[str, Any]] | None = None,
+    art: dict[str, Any] | None = None,
     briefing: str | None = None,
     briefing_segments: list[dict[str, Any]] | None = None,
     template_dir: Path = Path("templates"),
@@ -367,6 +409,7 @@ def render_dashboard(
     Returns the rendered HTML string and optionally writes it to a file.
 
     Args:
+        art: Today's art block (``src/art/daily.py``), or None for no art block.
         briefing_segments: Parsed segment list from the structured briefing, or
             None if unavailable. Passed to the template as JSON for JavaScript
             expand/collapse UI.
@@ -470,7 +513,7 @@ def render_dashboard(
         categories=categories,
         market_data=formatted_market,
         health_checks=health_checks,
-        artworks=artworks or [],
+        art=art_block(art),
         briefing=briefing,
         # cited_text (with its [[id]] markers) is rendered from cited_sections_json.
         briefing_segments_json=_script_json(

@@ -79,15 +79,18 @@ lanes = ["reader", "signals"]
 [feeds."Changelog"]
 lanes = ["reader", "signals"]
 
+# Art feeds: art news is retired (art-of-the-day), so they feed the Reading list
+# instead of the reader; their signals lane is unchanged.
+
 [feeds."Hyperallergic"]
-# URL fixed after the source audit; reader-only so signals input is unchanged.
-lanes = ["reader"]
+# URL fixed after the source audit; no signals lane, as before.
+lanes = ["reading"]
 
 [feeds."This is Colossal"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."Contemporary Art Daily"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."Artnet News"]
 # Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.
