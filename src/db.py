@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import zlib
 from datetime import datetime, timezone
@@ -13,6 +14,8 @@ from typing import Any
 from .timeutil import UTC_Z_FORMAT, normalise_timestamp
 
 logger = logging.getLogger(__name__)
+
+_MET_PAGE_RE = re.compile(r"metmuseum\.org/art/collection/search/(\d+)")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
@@ -231,6 +234,11 @@ class Database:
             ("ALTER TABLE filing_facts ADD COLUMN guidance_base REAL", "guidance_base"),
             ("ALTER TABLE filing_facts ADD COLUMN guidance_low_pct REAL", "guidance_low_pct"),
             ("ALTER TABLE filing_facts ADD COLUMN guidance_high_pct REAL", "guidance_high_pct"),
+            # Art of the day: which museum object was shown on which day, plus the block.
+            ("ALTER TABLE artworks ADD COLUMN museum TEXT", "artworks.museum"),
+            ("ALTER TABLE artworks ADD COLUMN object_id TEXT", "artworks.object_id"),
+            ("ALTER TABLE artworks ADD COLUMN shown_on TEXT", "artworks.shown_on"),
+            ("ALTER TABLE artworks ADD COLUMN details TEXT", "artworks.details"),
         ]
         for sql, name in migrations:
             try:
@@ -243,8 +251,31 @@ class Database:
         self.conn.executescript("""
             CREATE INDEX IF NOT EXISTS idx_articles_score ON articles(score);
             CREATE INDEX IF NOT EXISTS idx_articles_last_seen ON articles(last_seen_at);
+            CREATE INDEX IF NOT EXISTS idx_artworks_shown ON artworks(shown_on);
         """)
+        self._backfill_artwork_keys()
         self._normalise_published_at()
+
+    def _backfill_artwork_keys(self) -> None:
+        """Give rows from the old Met fetcher their museum, object id and day.
+
+        Their ``source_url`` is the Met object page, which ends in the object id, so
+        works shown before the upgrade still count for the 60-day repeat check.
+        """
+        rows = self.conn.execute(
+            "SELECT id, source_url, fetched_at FROM artworks WHERE museum IS NULL"
+        ).fetchall()
+        updates = []
+        for row in rows:
+            match = _MET_PAGE_RE.search(row["source_url"] or "")
+            if match:
+                updates.append(("met", match.group(1), (row["fetched_at"] or "")[:10], row["id"]))
+        if updates:
+            self.conn.executemany(
+                "UPDATE artworks SET museum = ?, object_id = ?, shown_on = ? WHERE id = ?",
+                updates,
+            )
+            self.conn.commit()
 
     def _normalise_published_at(self) -> int:
         """Rewrite legacy RFC 822 published_at values as ISO-8601 UTC 'Z'.
@@ -783,33 +814,80 @@ class Database:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def insert_artwork(
-        self,
-        title: str,
-        artist: str | None = None,
-        date: str | None = None,
-        medium: str | None = None,
-        image_url: str | None = None,
-        source_url: str | None = None,
-    ) -> None:
-        """Insert an artwork record."""
+    # --- Art of the day -------------------------------------------------------------
+
+    def record_art(self, day: str, art: dict[str, Any]) -> None:
+        """Store the work shown on *day* (``YYYY-MM-DD``) with its whole art block.
+
+        ``museum`` and ``object_id`` are what the 60-day repeat check reads; ``details``
+        is the block the page and terminal render, so a same-day re-run reuses it.
+        """
         now = datetime.now(timezone.utc).isoformat()
         self.conn.execute(
             """INSERT INTO artworks
-               (title, artist, date, medium, image_url, source_url, fetched_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (title, artist, date, medium, image_url, source_url, now),
+               (title, artist, date, medium, image_url, source_url, fetched_at,
+                museum, object_id, shown_on, details)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                art.get("title") or "Untitled",
+                art.get("artist"),
+                art.get("date"),
+                art.get("medium"),
+                art.get("image_url"),
+                art.get("source_url"),
+                now,
+                art.get("museum"),
+                str(art.get("object_id")) if art.get("object_id") is not None else None,
+                day,
+                json.dumps(art),
+            ),
         )
         self.conn.commit()
 
-    def get_todays_artwork(self) -> list[dict[str, Any]]:
-        """Get artworks fetched today."""
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    def get_art_for(self, day: str) -> dict[str, Any] | None:
+        """The art block stored for *day*, or None (also for rows from before the block)."""
+        row = self.conn.execute(
+            """SELECT details FROM artworks
+               WHERE shown_on = ? AND details IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (day,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            data = json.loads(row["details"])
+        except json.JSONDecodeError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def get_todays_art(self) -> dict[str, Any] | None:
+        """Today's (UTC) art block, or None."""
+        return self.get_art_for(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+
+    def recent_art_keys(self, day: str, days: int = 60) -> set[tuple[str, str]]:
+        """``(museum, object_id)`` of every work shown in the *days* days before *day*."""
+        from datetime import date as _date
+        from datetime import timedelta
+
+        start = (_date.fromisoformat(day) - timedelta(days=days)).isoformat()
         rows = self.conn.execute(
-            "SELECT * FROM artworks WHERE fetched_at >= ? ORDER BY id",
-            (today,),
+            """SELECT museum, object_id FROM artworks
+               WHERE museum IS NOT NULL AND object_id IS NOT NULL
+                 AND shown_on >= ? AND shown_on < ?""",
+            (start, day),
         ).fetchall()
-        return [dict(row) for row in rows]
+        return {(row["museum"], row["object_id"]) for row in rows}
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
 
     def save_briefing(
         self,

@@ -171,6 +171,25 @@ def _story_config() -> StoryConfig:
 
 
 @dataclass
+class ArtConfig:
+    """Art of the day (``ART_*`` env vars); see ``src/art/``."""
+
+    enabled: bool = True
+    max_edge: int = 1200  # long edge of the hosted image, px
+    max_kb: int = 200  # size cap of the hosted image, KB
+
+
+def _art_config() -> ArtConfig:
+    d = ArtConfig()
+    return ArtConfig(
+        enabled=os.environ.get("ART_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
+        max_edge=_int_env("ART_MAX_EDGE", d.max_edge, minimum=200),
+        max_kb=_int_env("ART_MAX_KB", d.max_kb, minimum=20),
+    )
+
+
+@dataclass
 class Config:
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
     writer: WriterConfig = field(default_factory=WriterConfig)
@@ -209,6 +228,7 @@ class Config:
     filings_history_path: Path = Path("data/filings-history.jsonl")
     filing_facts: FilingFactsConfig = field(default_factory=FilingFactsConfig)
     stories: StoryConfig = field(default_factory=StoryConfig)
+    art: ArtConfig = field(default_factory=ArtConfig)
 
 
 def contact_from_env() -> tuple[str, str]:
@@ -353,4 +373,5 @@ def load_config() -> Config:
         else Path(os.environ.get("SIGNALS_DIR", "data/signals")).parent / "filings-history.jsonl",
         filing_facts=_filing_facts_config(),
         stories=_story_config(),
+        art=_art_config(),
     )

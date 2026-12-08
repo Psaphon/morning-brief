@@ -8,7 +8,7 @@ Automated morning news and intelligence dashboard. Pulls news from RSS feeds and
 - **Market data** — Stock indices, treasury yields, VIX, crypto prices, DeFi TVL
 - **LLM summarization** — Per-article summaries via a local model (gemma4:e4b by default, via Ollama)
 - **Endpoint monitoring** — Health checks for your deployed projects
-- **Daily artwork** — Random artwork from the Met Museum API
+- **Art of the day** — One public-domain artwork from The Met or the Art Institute of Chicago, themed on the day's news, hosted with the page
 - **Multiple outputs** — Mobile-friendly HTML dashboard, Rich terminal UI, email (future)
 - **Deployment** — Cloudflare Pages with Cloudflare Access authentication
 
@@ -158,6 +158,37 @@ keep the order they had before, and Reading stays in place. The order is fixed w
 the page, the terminal and a same-day re-run agree. In each section's "Sources (N)" list, a source
 with duplicate coverage (`duplicate_of`, followed through chains) lists the other outlets as "also
 covered by" links.
+
+### Art of the day
+
+One public-domain artwork a day replaces the old art-news section. With the Claude writer
+(`SUMMARY_WRITER=claude`, a key and prices set), one call reads the day's written sections and
+returns a theme (a general human idea, at most 8 words; never a named victim, a specific tragedy or
+a political side) and 3–5 search terms. The Met and the Art Institute of Chicago are searched for
+those terms (no keys; at most 30 requests and 60 seconds), keeping only public-domain works with an
+image and skipping any work shown in the last 60 days. A second call picks one of up to 8 candidates
+and writes a 2–3 sentence note, checked in code so every name and number comes from the work's
+metadata or the theme. At most 2 calls a day, each after the monthly spend-cap check; a same-day
+re-run reuses the stored work with no calls. Without Claude, or with no usable theme, the page shows a
+date-seeded public-domain Met work with no theme or note.
+
+The image is downloaded only from the two museums' image hosts (https, also after redirects),
+re-encoded as a metadata-free JPEG within the size caps below, and written as
+`data/output/art-<hash>.jpg` next to the page; `scripts/deploy-dashboard.sh` publishes only the
+image the page references. The page never loads a museum URL. Art never stops the brief: on any
+failure the page is built without it. `last_run.json` reports
+`art: {status, museum, calls, reason}` (`themed`, `plain` or `none`), and three `none` runs in a row
+log an ERROR.
+
+| Setting | Default |
+|---|---|
+| `ART_ENABLED` | `true` |
+| `ART_MAX_EDGE` | `1200` px, the image's long edge |
+| `ART_MAX_KB` | `200` KB per image (the `gh-pages` branch keeps every image in its history) |
+
+Art-news feeds now feed the Reading list (lane `reading`), and articles whose extraction names the
+`art` section join the Reading pool (`into = "reading"` in `config/sections.toml`), so art is never
+a news section, a story or a headline group.
 
 ### Feed lanes
 

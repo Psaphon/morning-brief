@@ -26,6 +26,22 @@ def cli() -> None:
     )
 
 
+def _reader_articles(config, db) -> list[dict]:
+    """Today's articles as the pipeline shows them: reader lane, routed to sections.
+
+    Routing keeps the Reading list and sections with ``into`` (art) out of the
+    headline groups. Without a usable section list, the reader lane unrouted.
+    """
+    from .processors.lanes import ReaderLaneDB, load_lanes_for_run, load_sections
+
+    try:
+        sections = load_sections()
+    except (OSError, ValueError):
+        sections = None
+    lanes = load_lanes_for_run(config.feeds_overlay)
+    return ReaderLaneDB(db, lanes, sections).get_todays_articles()
+
+
 @cli.command()
 def run() -> None:
     """Run the full pipeline (fetch, process, summarize)."""
@@ -54,10 +70,10 @@ def dashboard(output: str | None) -> None:
 
     try:
         db.connect()
-        articles = db.get_todays_articles()
+        articles = _reader_articles(config, db)
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
-        artworks = db.get_todays_artwork()
+        art = db.get_todays_art()
 
         if not articles and not market_data:
             click.echo("No data found. Run the pipeline first: python -m src.main")
@@ -73,7 +89,7 @@ def dashboard(output: str | None) -> None:
             articles=articles,
             market_data=market_data,
             health_checks=health_checks,
-            artworks=artworks,
+            art=art,
             briefing=briefing,
             briefing_segments=briefing_segments,
             output_path=output_path,
@@ -98,10 +114,10 @@ def view(limit: int) -> None:
 
     try:
         db.connect()
-        articles = db.get_todays_articles()
+        articles = _reader_articles(config, db)
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
-        artworks = db.get_todays_artwork()
+        art = db.get_todays_art()
 
         if not articles and not market_data:
             click.echo("No data found. Run the pipeline first: python -m src.main")
@@ -111,7 +127,7 @@ def view(limit: int) -> None:
             articles=articles,
             market_data=market_data,
             health_checks=health_checks,
-            artworks=artworks,
+            art=art,
             max_articles_per_category=limit,
         )
 

@@ -894,9 +894,7 @@ def test_segments_without_kind_render_as_before():
 
 
 def test_terminal_and_email_publishers_accept_a_brief_with_stories():
-    render_terminal(
-        articles=[], market_data=[], health_checks=[], artworks=[], briefing="Talks resumed."
-    )
+    render_terminal(articles=[], market_data=[], health_checks=[], briefing="Talks resumed.")
     import src.publishers.email  # noqa: F401  (a stub module: nothing reads segments)
 
 

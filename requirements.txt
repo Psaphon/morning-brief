@@ -12,6 +12,9 @@ rich>=13.0
 # Templating
 jinja2>=3.1
 
+# Art of the day: re-encodes the museum image as a small JPEG served with the page
+pillow>=11.0
+
 # Testing
 pytest>=8.0
 pytest-asyncio>=0.24

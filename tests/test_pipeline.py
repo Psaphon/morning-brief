@@ -107,7 +107,6 @@ def _render(hmac_key: str = "", brief_id: str = "2026-05-17") -> str:
         articles=SAMPLE_ARTICLES,
         market_data=[],
         health_checks=[],
-        artworks=[],
         briefing=None,
         briefing_segments=None,
         template_dir=Path("templates"),

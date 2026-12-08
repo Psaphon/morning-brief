@@ -233,6 +233,8 @@ async def _stale_story_ids(config, matcher, results, by_id, sections) -> set[int
             sid = extraction.get("section")
             if sections is None or sid not in sections.names:
                 sid = section_id(article.get("category"), sections)
+            elif sid is not None:
+                sid = sections.resolve(sid)  # art's articles belong to Reading
             stale.append(
                 {
                     "id": result.article_id,
@@ -261,6 +263,27 @@ async def _prepare_stories(
     except Exception:
         logger.exception("Story matching failed; brief continues without stories")
         return None
+
+
+async def _daily_art(config, db, today: str, writer_run: WriterRun, validator):
+    """Today's art block (or None) and its report; never raises (see ``src/art/daily.py``).
+
+    The plain fetcher is passed from this module so tests can stub the museum fetch.
+    """
+    from .art.daily import ArtRun, build_daily_art
+
+    try:
+        return await build_daily_art(
+            config,
+            db,
+            today,
+            plain_fetcher=fetch_daily_artwork,
+            writer_run=writer_run,
+            validator=validator,
+        )
+    except Exception:
+        logger.exception("Art of the day failed; the page is built without art")
+        return None, ArtRun(reason="error")
 
 
 async def run_pipeline() -> None:
@@ -304,10 +327,8 @@ async def run_pipeline() -> None:
                 etherscan_key=config.api_keys.etherscan,
             )
 
-            art_task = fetch_daily_artwork(client)
-
-            raw_articles, financial_data, crypto_data, artworks = await asyncio.gather(
-                rss_task, financial_task, crypto_task, art_task
+            raw_articles, financial_data, crypto_data = await asyncio.gather(
+                rss_task, financial_task, crypto_task
             )
 
         logger.info("Fetched %d raw articles", len(raw_articles))
@@ -338,18 +359,6 @@ async def run_pipeline() -> None:
         if crypto_data:
             logger.info("Stored %d crypto data points", len(crypto_data))
 
-        # Store artwork
-        for artwork in artworks:
-            db.insert_artwork(
-                title=artwork["title"],
-                artist=artwork.get("artist"),
-                date=artwork.get("date"),
-                medium=artwork.get("medium"),
-                image_url=artwork.get("image_url"),
-                source_url=artwork.get("source_url"),
-            )
-        if artworks:
-            logger.info("Stored %d daily artworks", len(artworks))
         timer.lap("fetch")
 
         # Stage 2: Process — extract and deduplicate
@@ -578,6 +587,11 @@ async def run_pipeline() -> None:
 
         timer.lap("briefing")
 
+        # Art of the day: themed from the written sections when Claude is available.
+        # Never raises; no art means the page is built without the block.
+        # Its time counts toward the publish stage, so the timing stages are unchanged.
+        daily_art, art_run = await _daily_art(config, db, story_day, writer_run, validator)
+
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
         todays_all = db.get_todays_articles()
@@ -585,7 +599,6 @@ async def run_pipeline() -> None:
         reading_items = await _build_reading(config, reader_db, todays_all, lanes, interests)
         market = db.get_latest_market_data()
         health = db.get_latest_health_checks()
-        daily_art = db.get_todays_artwork()
 
         output_path = config.output_dir / "dashboard.html"
         titles = sections.display_titles() if sections is not None else {}
@@ -594,7 +607,7 @@ async def run_pipeline() -> None:
             articles=all_articles,
             market_data=market,
             health_checks=health,
-            artworks=daily_art,
+            art=daily_art,
             briefing=briefing,
             briefing_segments=briefing_segments,
             interests=interests,
@@ -612,7 +625,7 @@ async def run_pipeline() -> None:
             articles=all_articles,
             market_data=market,
             health_checks=health,
-            artworks=daily_art,
+            art=daily_art,
             briefing=briefing,
             section_titles=titles,
         )
@@ -670,6 +683,7 @@ async def run_pipeline() -> None:
             validator=validator.metadata(),
             missing_event_date=len(missing_event_dates),
             timing=timing,
+            art=art_run.metadata(),
             **writer_status,
         )
 
