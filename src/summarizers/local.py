@@ -679,7 +679,6 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "Requirements:\n"
         "- 4-6 thematic segments total, grouping related stories across categories.\n"
         "- The first segment should cover the most significant developments (the lead).\n"
-        "- The last segment should look ahead: what to watch for tomorrow.\n"
         "- Each segment text should be 2-3 paragraphs, professional analyst tone.\n"
         "- source_article_ids lists the bracketed article IDs that informed that segment.\n"
         "- Total text across all segments: 500-1000 words.\n"

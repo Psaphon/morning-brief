@@ -214,6 +214,8 @@ class Config:
     reader_max_per_category: int = 15
     reader_max_total: int = 120
     reading_count: int = 6
+    dates_ahead_days: int = 30  # DATES_AHEAD_DAYS; 0 turns the list off
+    dates_ahead_max: int = 10  # DATES_AHEAD_MAX: entries shown
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -367,6 +369,8 @@ def load_config() -> Config:
         reader_max_per_category=int(os.environ.get("READER_MAX_PER_CATEGORY", "15")),
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),
         reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
+        dates_ahead_days=_int_env("DATES_AHEAD_DAYS", 30),
+        dates_ahead_max=_int_env("DATES_AHEAD_MAX", 10),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],

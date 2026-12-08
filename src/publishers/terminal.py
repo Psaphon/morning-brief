@@ -16,7 +16,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..processors.lanes import section_titles as load_section_titles
-from .html import art_block
+from .html import art_block, dates_ahead_view
 
 logger = logging.getLogger(__name__)
 
@@ -43,11 +43,13 @@ def render_terminal(
     briefing: str | None = None,
     max_articles_per_category: int = 5,
     section_titles: dict[str, str] | None = None,
+    dates_ahead: list[dict[str, Any]] | None = None,
 ) -> None:
     """Render the briefing to the terminal using Rich.
 
     *section_titles* (section name -> reader title) title the category panels; None
     loads them from ``config/sections.toml``. Articles keep the name as their category.
+    *dates_ahead* entries are listed after the sections; none hides the panel.
     """
     if section_titles is None:
         section_titles = load_section_titles()
@@ -148,6 +150,17 @@ def render_terminal(
         content = "\n".join(lines)
         heading = escape(section_titles.get(category, category))
         console.print(Panel(content, title=f"[bold]{heading}[/bold]", border_style="blue"))
+        console.print()
+
+    entries = dates_ahead_view(dates_ahead)
+    if entries:
+        lines = []
+        for e in entries:
+            source = f" [dim]{escape(e['source'])}[/dim]" if e["source"] else ""
+            lines.append(f"[bold]{escape(e['label'])}[/bold] — {escape(e['text'])}{source}")
+        console.print(
+            Panel("\n".join(lines), title="[bold]Dates ahead[/bold]", border_style="cyan")
+        )
         console.print()
 
     # Health checks

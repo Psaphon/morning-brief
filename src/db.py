@@ -180,6 +180,24 @@ CREATE TABLE IF NOT EXISTS story_items (
 );
 CREATE INDEX IF NOT EXISTS idx_story_items_story ON story_items(story, date);
 
+-- Dates ahead (src/processors/dates_ahead.py). Outside the 2-day article retention like the
+-- story tables: each row keeps its own copy of what it shows, and has no foreign key to
+-- articles. One row per URL; ``also`` lists other sources of the same event as JSON
+-- ``[{"url", "source"}]``. Dates are UTC YYYY-MM-DD; rows whose date has passed are deleted.
+CREATE TABLE IF NOT EXISTS dates_ahead (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    url TEXT UNIQUE NOT NULL,
+    date TEXT NOT NULL,
+    text TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    section TEXT NOT NULL DEFAULT '',
+    topic_keys TEXT NOT NULL DEFAULT '[]',
+    also TEXT NOT NULL DEFAULT '[]',
+    first_seen TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dates_ahead_date ON dates_ahead(date, first_seen);
+
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_fetched ON articles(fetched_at);

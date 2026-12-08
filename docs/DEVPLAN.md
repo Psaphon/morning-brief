@@ -1006,31 +1006,47 @@ Carry the still-useful parts of the superseded `category-briefing` into the brie
 
 **Branch:** `feature/dates-ahead`
 **Depends on:** cited-summary-page (was category-briefing, superseded)
-**Status:** Held (deps)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
 
-Build a "Dates ahead" list in code from extracted scheduled events, replacing the model-written "upcoming" section.
+Build a "Dates ahead" list in code from confirmed event dates in the extractions, replacing the "look ahead" segment the local whole-brief prompt asked the model to write.
 
 ### Acceptance Criteria
 
-- [ ] Includes extractions with `status: scheduled` and an `event_date` from the run date (UTC) through `DATES_AHEAD_DAYS` (default 30) days later. Each entry renders as `Mon DD — title`, linked to its source, sorted by date.
-- [ ] Fixture: an event 5 days ahead is included. Past dates, dates beyond the window, and malformed dates are excluded (a malformed date logs a warning).
-- [ ] With no qualifying items, the section is hidden.
-- [ ] This feature makes no generate calls (the stub's call count is unchanged).
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] An extraction qualifies when its `event_date` is after the run date (UTC) and at most `DATES_AHEAD_DAYS` (default 30; 0 turns the feature off) days later, its `status` is `scheduled` or `ongoing` (an `ongoing` treaty expiry is included), its `kind` is `news` (missing counts as news), it is not a roundup, and its article is in a reader section (reader lane, not the Reading lane; section not `drop` and not Reading, `into` followed).
+- [x] The date must be confirmed in the article text (title and full text): "December 12", "Dec. 12", "12 December", "12/12" only with a year (US month/day order), or ISO. A year written with the date must match; a weekday alone does not count. Malformed dates are skipped with a warning.
+- [x] Entry text: the first `what_happened` or `details` sentence naming the date, from the extraction saved after the validator (dropped sentences excluded); otherwise the title. At most 30 words, cut at a word with "…".
+- [x] A `dates_ahead` table outside article retention (date, text, title, url, source, section, topic keys, other sources, first seen), created on connect so an existing database is upgraded in place. Rows whose date has passed are deleted. The same URL updates its row (a moved date moves it). The same event from two sources (same date, at least 2 shared `topic_keys`) is one entry, keeping the first and listing the other as a link. A same-day re-run changes nothing.
+- [x] Page and terminal show a compact "Dates ahead" list after the written sections, by date then first seen, at most `DATES_AHEAD_MAX` (10) entries, nearest first. Each is `Dec 12 — text`, linked to its source (http(s) only), everything escaped; the section is not shown. Hidden when empty.
+- [x] The local whole-brief prompt no longer asks for a last "look ahead" segment; `tests/fixtures/section_polish_bodies.json` was regenerated with `python -m tests.section_polish_day` and that line is the only difference.
+- [x] Never fatal: any exception logs and the page is built without the list. `last_run.json` gets `dates_ahead: {new, shown}`.
+- [x] This feature makes no generate calls (the stub's call count is the same with the feature on and off).
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/processors/dates_ahead.py` | Create | Filter and sort |
-| `src/config.py` | Modify | `DATES_AHEAD_DAYS` |
-| `templates/` | Modify | Dates-ahead block |
-| `tests/test_dates_ahead.py` | Create | The criteria above |
+| `src/processors/dates_ahead.py` | Create | Select, confirm the date in the text, entry text, store, load |
+| `src/db.py` | Modify | `dates_ahead` table |
+| `src/config.py` | Modify | `DATES_AHEAD_DAYS`, `DATES_AHEAD_MAX` |
+| `src/main.py` | Modify | Collect saved extractions with their article; build the list; `last_run.json` |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | Dates-ahead block |
+| `src/publishers/terminal.py` | Modify | Dates-ahead panel |
+| `src/summarizers/local.py` | Modify | Drop the "look ahead" requirement |
+| `tests/fixtures/section_polish_bodies.json` | Regenerate | The prompt line above |
+| `README.md` | Modify | The two settings |
+| `tests/test_dates_ahead.py` | Create | The criteria above, including a real pipeline run with the Ollama stub |
+
+### Key Decisions
+
+- **The text decides, not `status`.** On live extractions `status` and `event_date` were unreliable, so a date counts only when the article names it.
+- **US order for numeric dates.** "3/12/2026" is March 12; day-first numeric dates are not read, so they never confirm the wrong day.
+- **Its own table.** Articles are deleted after 2 days; the list keeps its own copy, like the story tables.
 
 ## Feature: stack-feeds
 
