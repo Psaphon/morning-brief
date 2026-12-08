@@ -87,6 +87,36 @@ def _http_url(value: Any) -> str:
     return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
 
 
+def dates_ahead_view(entries: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Dates-ahead entries ready to render: ``label`` (``Dec 12``), ``text``, http(s) links.
+
+    Never raises: on any error the list is left out (logged) and the page still renders.
+    """
+    from ..processors.dates_ahead import label
+
+    try:
+        out = []
+        for e in entries or []:
+            also = [
+                {"url": u, "source": str(a.get("source") or "")}
+                for a in e.get("also") or []
+                if (u := _http_url(a.get("url")))
+            ]
+            out.append(
+                {
+                    "label": label(e["date"]),
+                    "text": str(e.get("text") or e.get("title") or ""),
+                    "url": _http_url(e.get("url")),
+                    "source": str(e.get("source") or ""),
+                    "also": also,
+                }
+            )
+        return out
+    except Exception:
+        logger.exception("Dates ahead could not be rendered; the page is built without it")
+        return []
+
+
 # Art of the day: the image is a hosted file next to the page, never a museum URL; the
 # credit links only to the two museums' object pages.
 ART_FILE_RE = re.compile(r"^art-[0-9a-f]{12}\.jpg$")
@@ -403,6 +433,7 @@ def render_dashboard(
     reading: list[dict[str, Any]] | None = None,
     show_headlines: bool = True,
     section_titles: dict[str, str] | None = None,
+    dates_ahead: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render the HTML dashboard.
 
@@ -432,6 +463,8 @@ def render_dashboard(
         section_titles: Section name -> reader title (``config/sections.toml``). Applied
             only here, to headings: segments and articles keep the name. None loads
             them from the section file.
+        dates_ahead: Dates-ahead entries (``processors.dates_ahead.load``), shown as a
+            compact list after the written sections. None or empty hides the list.
     """
     titles = load_section_titles() if section_titles is None else section_titles
     env = Environment(
@@ -525,6 +558,7 @@ def render_dashboard(
         dashboard_token=dashboard_token,
         contact_email=contact_email.strip(),
         reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],
+        dates_ahead=dates_ahead_view(dates_ahead),
     )
 
     if output_path:

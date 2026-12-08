@@ -15,7 +15,7 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .config import load_config
@@ -25,6 +25,7 @@ from .fetchers.crypto import fetch_all_crypto
 from .fetchers.financial import fetch_all_financial
 from .fetchers.rss import fetch_all_feeds
 from .http import make_client
+from .processors.dates_ahead import DatesAheadRun, update_and_load
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
@@ -286,6 +287,27 @@ async def _daily_art(config, db, today: str, writer_run: WriterRun, validator):
         return None, ArtRun(reason="error")
 
 
+def _dates_ahead(config, db, candidates, sections, lanes, today: str, run: DatesAheadRun):
+    """The Dates ahead entries to show (stored, pruned and loaded); [] if off or on error.
+
+    No model calls. Never raises: on any error the page is built without the list.
+    """
+    try:
+        return update_and_load(
+            db,
+            candidates,
+            date.fromisoformat(today),
+            days=config.dates_ahead_days,
+            limit=config.dates_ahead_max,
+            sections=sections,
+            lanes=lanes,
+            run=run,
+        )
+    except Exception:
+        logger.exception("Dates ahead failed; the page is built without the list")
+        return []
+
+
 async def run_pipeline() -> None:
     """Execute the full Morning Brief pipeline."""
     config = load_config()
@@ -443,6 +465,8 @@ async def run_pipeline() -> None:
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
         missing_event_dates: list[int] = []  # facts saved with no parseable event_date
+        # Saved extractions with their article (text included), for the Dates ahead list.
+        dates_candidates: list[dict] = []
         story_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         story_run = StoryRun()
         story_matcher = _load_story_matcher(config, db, story_day)
@@ -533,6 +557,9 @@ async def run_pipeline() -> None:
                         if lacks_event_date(extraction):
                             missing_event_dates.append(result.article_id)
                         db.save_extraction(result.article_id, extraction, result.model)
+                        dates_candidates.append(
+                            {"article": by_id[result.article_id], "extraction": extraction}
+                        )
                         saved += 1
                     elif result.extraction_failed:
                         db.mark_extraction_failed(result.article_id)
@@ -591,6 +618,10 @@ async def run_pipeline() -> None:
         # Never raises; no art means the page is built without the block.
         # Its time counts toward the publish stage, so the timing stages are unchanged.
         daily_art, art_run = await _daily_art(config, db, story_day, writer_run, validator)
+        dates_run = DatesAheadRun()
+        dates_ahead = _dates_ahead(
+            config, db, dates_candidates, sections, lanes, story_day, dates_run
+        )
 
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
@@ -618,6 +649,7 @@ async def run_pipeline() -> None:
             contact_email=config.contact_email,
             show_headlines=config.headlines_list,
             section_titles=titles,
+            dates_ahead=dates_ahead,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 
@@ -628,6 +660,7 @@ async def run_pipeline() -> None:
             art=daily_art,
             briefing=briefing,
             section_titles=titles,
+            dates_ahead=dates_ahead,
         )
 
         # Stage 5: Deploy to gh-pages (if enabled)
@@ -684,6 +717,7 @@ async def run_pipeline() -> None:
             missing_event_date=len(missing_event_dates),
             timing=timing,
             art=art_run.metadata(),
+            dates_ahead=dates_run.metadata(),
             **writer_status,
         )
 

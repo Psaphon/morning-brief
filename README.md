@@ -211,6 +211,22 @@ Art-news feeds now feed the Reading list (lane `reading`), and articles whose ex
 `art` section join the Reading pool (`into = "reading"` in `config/sections.toml`), so art is never
 a news section, a story or a headline group.
 
+### Dates ahead
+
+A compact "Dates ahead" list after the written sections, built in code with no model calls. An
+article's extracted `event_date` is used only when it falls after the run date (UTC) and within the
+window, the status is `scheduled` or `ongoing`, it is a news article in a reader section, and the
+article text itself names that day and month (a weekday alone does not count; a year written with the
+date must match). Entries are kept in their own table, outside the 2-day article retention, until
+their date passes. Each shows as `Dec 12 — <sentence naming the date, or the title>`, linked to its
+source; the same event from a second source is listed as an extra link. `last_run.json` reports
+`dates_ahead: {new, shown}`; on any failure the page is built without the list.
+
+| Setting | Default |
+|---|---|
+| `DATES_AHEAD_DAYS` | `30` days ahead of the run date (`0` turns the list off) |
+| `DATES_AHEAD_MAX` | `10` entries shown, nearest first |
+
 ### Feed lanes
 
 Each feed has lanes in `config/feed_lanes.toml`: `reader` (briefing and page), `signals` (per-ticker

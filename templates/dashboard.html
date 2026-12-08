@@ -46,6 +46,9 @@
         .headlines h3 { font-size: 0.85em; text-transform: uppercase; margin: 16px 0 6px; }
         .headline-list { list-style: none; margin: 0; padding: 0; }
         .headline-list li { margin: 4px 0; }
+        .dates-ahead-list { list-style: none; margin: 0; padding: 0; }
+        .dates-ahead-list li { margin: 6px 0; line-height: 1.5; }
+        .dates-ahead-list .when { font-weight: 600; white-space: nowrap; }
         .section h2 {
             font-size: 1.1rem;
             font-weight: 600;
@@ -445,6 +448,17 @@
         {% endif %}
     </div>
     {% endfor %}
+
+    {% if dates_ahead %}
+    <div class="section dates-ahead">
+        <h2>Dates ahead</h2>
+        <ul class="dates-ahead-list">
+            {% for d in dates_ahead %}
+            <li><span class="when">{{ d.label }}</span> — {% if d.url %}<a href="{{ d.url }}" rel="noopener">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %}{% if d.source %} <span class="source">{{ d.source }}</span>{% endif %}{% for a in d.also %} · <a href="{{ a.url }}" rel="noopener" class="source">{{ a.source or "Also" }}</a>{% endfor %}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
 
     {% if reading %}
     <div class="section reading">
