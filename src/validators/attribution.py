@@ -219,7 +219,7 @@ def _sentence_speaker(sentence: str, spans: dict[str, list[tuple[int, int]]]) ->
     """The known person the sentence credits with the statement, or None if unclear.
 
     The speaker is the nearest person before the first speech verb ("Reed said ..."), or
-    the first person after "according to". A possessive is not the speaker ("Teter,
+    the first person after "according to". A possessive is not the speaker ("Vale,
     Acme's general counsel, said ...").
     """
     according = _ACCORDING_RE.search(sentence)
