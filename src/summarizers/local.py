@@ -127,9 +127,6 @@ crypto means blockchain, tokens and exchanges only.
 "opinion" (a columnist's or author's view) or "essay" (history or explainer with no news \
 event). When unsure, use "news".
 - status: "happened", "scheduled" (still to come) or "ongoing".
-- ongoing_hint: true ONLY if the article is about one specific, named story that has \
-developed over several days and will continue, such as a trial, a war, a bill or a strike. \
-false for a general topic or field, a one-off event, a single announcement, or when unsure.
 - topic_keys: 3 to 6 short keys that identify this specific story, not its subject: proper \
 names and specific terms copied from the article (for example "Example Bay bridge", \
 "harbor strike"). Never broad subjects such as "politics", "AI", "economy" or "crypto".

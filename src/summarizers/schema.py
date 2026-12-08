@@ -67,6 +67,17 @@ SECTION_IDS = (
     "drop",
 )
 
+# What a reply must hold to be used. The request asks for more (EXTRACTION_SCHEMA).
+PARSE_REQUIRED = (
+    "what_happened",
+    "details",
+    "entities",
+    "numbers",
+    "event_date",
+    "status",
+    "is_roundup",
+)
+
 EXTRACTION_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -104,9 +115,7 @@ EXTRACTION_SCHEMA: dict = {
         },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
         "kind": {"type": "string", "enum": list(KINDS)},
-        # Story threads (optional): a hint that this is a multi-day story, and keys that
-        # name the story itself. Missing or malformed values become False / [].
-        "ongoing_hint": {"type": "boolean"},
+        # Story threads: keys that name the story itself. Malformed values become [].
         "topic_keys": {
             "type": "array",
             "items": {"type": "string"},
@@ -116,13 +125,15 @@ EXTRACTION_SCHEMA: dict = {
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
     "required": [
-        "what_happened",
-        "details",
-        "entities",
-        "numbers",
-        "event_date",
-        "status",
-        "is_roundup",
+        *PARSE_REQUIRED,
+        # Required of the model, not of the parser. The model may skip an optional field:
+        # adding topic_keys made it jump past people, claims, section and kind on every
+        # article (2026-12-08).
+        "people",
+        "claims",
+        "section",
+        "kind",
+        "topic_keys",
     ],
 }
 
@@ -314,9 +325,7 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
 
-    ``ongoing_hint`` is True only for the JSON value ``true``; ``topic_keys`` is cleaned by
-    ``clean_topic_keys``. Neither ever raises: missing or malformed values become
-    ``False`` / ``[]``.
+    ``topic_keys`` is cleaned by ``clean_topic_keys`` and never raises.
 
     Raises:
         ExtractionError: not valid JSON, not an object, a field is missing or of the
@@ -330,7 +339,7 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     if not isinstance(data, dict):
         raise ExtractionError("reply is not a JSON object")
 
-    for name in EXTRACTION_SCHEMA["required"]:
+    for name in PARSE_REQUIRED:
         if name not in data:
             raise ExtractionError(f"missing field {name!r}")
 
@@ -379,6 +388,5 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "ticker_sentiment": _clean_ticker_sentiment(
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),
-        "ongoing_hint": data.get("ongoing_hint") is True,
         "topic_keys": clean_topic_keys(data.get("topic_keys")),
     }

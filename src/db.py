@@ -682,10 +682,10 @@ class Database:
         return out
 
     def get_extraction_story_fields(self, article_ids: list[int]) -> dict[int, dict[str, Any]]:
-        """Stored ``ongoing_hint`` and ``topic_keys`` per article id.
+        """Stored ``topic_keys`` per article id.
 
         Extractions saved before story threads, posts, and malformed values give
-        ``{"ongoing_hint": False, "topic_keys": []}``.
+        ``{"topic_keys": []}``.
         """
         from .summarizers.schema import clean_topic_keys
 
@@ -705,7 +705,6 @@ class Database:
                 if not isinstance(data, dict):
                     data = {}
                 out[row["article_id"]] = {
-                    "ongoing_hint": data.get("ongoing_hint") is True,
                     "topic_keys": clean_topic_keys(data.get("topic_keys")),
                 }
         return out

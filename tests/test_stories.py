@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,7 +32,12 @@ from src.stories.match import (
     stale_story_matches,
 )
 from src.stories.store import StoryRun
-from src.stories.writer import BACKGROUND_MAX_WORDS, check_background, parse_story_reply
+from src.stories.writer import (
+    BACKGROUND_MAX_WORDS,
+    check_background,
+    check_title,
+    parse_story_reply,
+)
 from src.summarizers.claude_writer import WriterRun
 from src.summarizers.local import EXTRACTION_PROMPT
 from src.summarizers.schema import EXTRACTION_SCHEMA, parse_extraction
@@ -88,7 +94,6 @@ def add_article(
     category: str = WORLD,
     source: str | None = None,
     keys=(),
-    hint: bool = False,
     title: str | None = None,
 ) -> None:
     """Article *n* fetched now, with an extraction grounded for ``stub_claude``."""
@@ -117,7 +122,6 @@ def add_article(
             "event_date": None,
             "status": "ongoing",
             "is_roundup": False,
-            "ongoing_hint": hint,
             "topic_keys": list(keys),
         },
         "m",
@@ -172,8 +176,8 @@ def request_ids(request: dict) -> list[int]:
 
 
 def strike_story(db) -> None:
-    """Articles 1 and 2 (two sources, one with the hint) start the harbor-strike story."""
-    add_article(db, 1, keys=STRIKE, hint=True)
+    """Articles 1 and 2 (two sources) start the harbor-strike story."""
+    add_article(db, 1, keys=STRIKE)
     add_article(db, 2, keys=STRIKE[:2])
 
 
@@ -195,7 +199,7 @@ def _reply(**extra) -> str:
 
 def test_missing_story_fields_parse_as_false_and_empty():
     parsed = parse_extraction(_reply(), 120)
-    assert parsed["ongoing_hint"] is False and parsed["topic_keys"] == []
+    assert parsed["topic_keys"] == []
 
 
 @pytest.mark.parametrize(
@@ -203,33 +207,30 @@ def test_missing_story_fields_parse_as_false_and_empty():
     [("yes", "harbor strike"), (1, {"a": 1}), (None, [1, None, ""]), ([], 7)],
 )
 def test_malformed_story_fields_never_fail_an_extraction(hint, keys):
-    parsed = parse_extraction(_reply(ongoing_hint=hint, topic_keys=keys), 120)
-    assert parsed["ongoing_hint"] is False and parsed["topic_keys"] == []
+    parsed = parse_extraction(_reply(topic_keys=keys), 120)
+    assert parsed["topic_keys"] == []
 
 
 def test_topic_keys_are_cleaned_and_capped():
     keys = ["  Harbor   strike ", "harbor STRIKE", "Port Vela", 3, *[f"key {i}" for i in range(9)]]
-    parsed = parse_extraction(_reply(ongoing_hint=True, topic_keys=keys), 120)
-    assert parsed["ongoing_hint"] is True
+    parsed = parse_extraction(_reply(topic_keys=keys), 120)
     assert parsed["topic_keys"][:2] == ["Harbor strike", "Port Vela"]
     assert len(parsed["topic_keys"]) == 6
 
 
-def test_story_fields_are_optional_in_the_schema_and_the_prompt_is_narrow():
+def test_request_requires_every_field_and_the_prompt_is_narrow():
     props = EXTRACTION_SCHEMA["properties"]
-    assert props["ongoing_hint"] == {"type": "boolean"}
     assert props["topic_keys"]["maxItems"] == 6
-    assert "ongoing_hint" not in EXTRACTION_SCHEMA["required"]
-    assert "topic_keys" not in EXTRACTION_SCHEMA["required"]
-    assert "one specific, named story" in EXTRACTION_PROMPT
-    assert "a trial, a war, a bill or a strike" in EXTRACTION_PROMPT
+    # The model skips optional fields: with topic_keys optional it dropped people, claims,
+    # section and kind from every reply (2026-12-08). Only ticker_sentiment may be skipped.
+    assert set(props) - set(EXTRACTION_SCHEMA["required"]) == {"ticker_sentiment"}
     assert "not its subject" in EXTRACTION_PROMPT and '"politics", "AI"' in EXTRACTION_PROMPT
 
 
 def test_old_and_post_extractions_read_as_no_story_fields(db):
     add_article(db, 1)
     db.save_extraction(1, json.loads(_reply()) | {"what_happened": "x"}, "post")
-    assert db.get_extraction_story_fields([1]) == {1: {"ongoing_hint": False, "topic_keys": []}}
+    assert db.get_extraction_story_fields([1]) == {1: {"topic_keys": []}}
 
 
 # --- storage --------------------------------------------------------------------------
@@ -297,13 +298,13 @@ async def test_two_day_run_day_two_article_joins_day_one_story(db, ollama):
     cfg = config(ollama)
     day1, day2 = "2026-03-01", "2026-03-02"
     strike_story(db)
-    add_article(db, 3, keys=["Glenmoor festival", "lantern parade"], hint=True)  # unrelated
+    add_article(db, 3, keys=["Glenmoor festival", "lantern parade"])  # unrelated
     plan, run, _ = await prepare(db, cfg, day1)
     assert run.new == 1
     [story] = store.list_stories(db)
     assert story.section == "world-news" and story.started == day1
     assert sorted(plan.stories[story.id].items_today) == [1, 2]
-    assert confirm_calls(ollama) == 0  # creation needs no model call
+    assert confirm_calls(ollama) == 0  # creation asks about the group instead
 
     delete_articles(db)  # day-1 articles are gone by day 2 (retention)
     add_article(
@@ -314,42 +315,45 @@ async def test_two_day_run_day_two_article_joins_day_one_story(db, ollama):
     assert run.new == 0
     assert plan.stories[story.id].items_today == [4]
     assert confirm_calls(ollama) == 1
-    assert [i["article"] for i in store.items(db, story.id)] == [1, 2, 4]
+    assert sorted(i["article"] for i in store.items(db, story.id)) == [1, 2, 4]
     assert store.get_story(db, story.slug).last_update == day2
     assert store.get_story(db, story.slug).day(day2) == 2
 
 
-async def test_one_shared_key_does_not_match(db, ollama):
+async def test_one_shared_word_does_not_match(db, ollama):
     cfg = config(ollama)
-    strike_story(db)
+    add_article(db, 1, keys=["Vela", "harbor strike"])
+    add_article(db, 2, keys=["Vela", "harbor strike"])
     await prepare(db, cfg, "2026-03-01")
     delete_articles(db)
-    add_article(db, 5, keys=["harbor strike", "politics"])  # one shared key only
+    add_article(db, 5, keys=["Vela", "lantern parade"])
     plan, _, _ = await prepare(db, cfg, "2026-03-02")
     assert plan.stories == {}
     assert confirm_calls(ollama) == 0
 
 
-def test_shortlist_needs_two_shared_keys_case_and_space_insensitive():
+def test_shortlist_is_case_and_space_insensitive():
     story = store.Story(1, "s", "S", "world-news", STRIKE, "", TODAY, TODAY, "active", False, TODAY)
-    assert shortlist(["HARBOR  strike", "politics"], [story]) == []
+    assert shortlist(["HARBOR", "politics"], [story]) == []
     assert shortlist(["HARBOR  strike", "port vela "], [story]) == [(story, 2)]
 
 
 async def test_single_shared_generic_key_never_creates_a_story(db, ollama):
-    add_article(db, 1, keys=["politics", "Corvin trial"], hint=True)
-    add_article(db, 2, keys=["politics", "lantern parade"], hint=True)
+    add_article(db, 1, keys=["politics", "Corvin trial"])
+    add_article(db, 2, keys=["politics", "lantern parade"])
     _, run, _ = await prepare(db, config(ollama))
     assert run.new == 0 and store.list_stories(db) == []
 
 
 @pytest.mark.parametrize(
     "case",
-    ["same source", "no hint", "one article", "section not configured"],
+    ["same source", "model says no", "one article", "section not configured"],
 )
-async def test_new_story_needs_two_sources_a_hint_and_a_story_section(db, ollama, case):
-    first = {"keys": STRIKE, "hint": case != "no hint"}
+async def test_new_story_needs_two_sources_a_model_yes_and_a_story_section(db, ollama, case):
+    first = {"keys": STRIKE}
     second = {"keys": STRIKE[:2]}
+    if case == "model says no":
+        ollama.set_story_group({"same_event": True, "more_coming": False})
     if case == "same source":
         first["source"] = second["source"] = "One Wire"
     if case == "section not configured":
@@ -361,16 +365,29 @@ async def test_new_story_needs_two_sources_a_hint_and_a_story_section(db, ollama
     assert run.new == 0
 
 
-async def test_ongoing_hint_alone_never_creates_a_story(db, ollama):
-    for n in range(1, 6):
-        add_article(db, n, keys=[f"topic {n}", f"name {n}"], hint=True)
-    _, run, _ = await prepare(db, config(ollama))
-    assert run.new == 0
+async def test_new_story_keeps_every_outlets_keys_so_one_phrase_shortlists(db, ollama):
+    add_article(db, 1, keys=["Harbor strike", "Port Vela", "dock union"])
+    add_article(db, 2, keys=["Harbor strike", "Port Vela", "crane drivers"])
+    await prepare(db, config(ollama))
+    (story,) = store.list_stories(db)
+    assert story.keys[:2] == ["Harbor strike", "Port Vela"]
+    assert {"dock union", "crane drivers"} <= set(story.keys)
+    assert shortlist(["crane drivers"], [story])  # one specific phrase: ask the model
+    single = replace(story, keys=["Vela", "strike"])
+    assert not shortlist(["Vela"], [single])  # one shared word: never
+
+
+async def test_rejected_group_is_checked_once(db, ollama):
+    for n in (1, 2, 3):
+        add_article(db, n, keys=STRIKE)
+    ollama.set_story_group({"same_event": False, "more_coming": True})
+    _, run, matcher = await prepare(db, config(ollama))
+    assert run.new == 0 and matcher.confirms == 1
 
 
 async def test_new_stories_per_day_are_capped(db, ollama):
     for base, keys in ((1, STRIKE), (3, TRIAL), (5, BILL)):
-        add_article(db, base, keys=keys, hint=True)
+        add_article(db, base, keys=keys)
         add_article(db, base + 1, keys=keys)
     _, run, _ = await prepare(db, config(ollama))
     assert run.new == 2
@@ -381,7 +398,7 @@ async def test_new_stories_per_day_are_capped(db, ollama):
 
 
 async def test_configured_sections_accept_the_world_alias(db, ollama):
-    add_article(db, 1, keys=STRIKE, hint=True)
+    add_article(db, 1, keys=STRIKE)
     add_article(db, 2, keys=STRIKE)
     _, run, _ = await prepare(db, config(ollama, sections=("world",)))
     assert run.new == 1
@@ -427,6 +444,29 @@ async def test_confirm_calls_are_capped_per_run(db, ollama):
     plan, _, matcher = await prepare(db, config(ollama, max_confirms=2), "2026-03-02")
     assert confirm_calls(ollama) == 2 and matcher.confirms == 2
     assert len(next(iter(plan.stories.values())).items_today) == 2
+
+
+async def test_first_update_names_a_new_story(db, ollama, claude, credentials):
+    def titled(title: str) -> Reply:
+        return Reply(json.dumps({**json.loads(story_text("[1] x\n[2] y")), "title": title}))
+
+    strike_story(db)
+    cfg = config(ollama, claude)
+    plan, _, _ = await prepare(db, cfg)
+    slug = next(iter(plan.stories.values())).slug
+    claude.reply(slug, titled("Widgets shipped to Lisbon"))
+    segments, _, _ = await write(db, cfg, plan)
+    assert [s["title"] for s in segments if s.get("kind") == "story"] == [
+        "Widgets shipped to Lisbon"
+    ]
+    assert store.get_story(db, slug).title == "Widgets shipped to Lisbon"
+
+
+@pytest.mark.parametrize("title", ["", "Zorvia Holdings paid 987", "one two three " * 4])
+def test_ungrounded_or_long_title_is_rejected(title):
+    article = {"id": 1, "title": "Harbor strike", "summary": "Dockers stopped work.", "source": "X"}
+    assert not check_title(title, [article], None)
+    assert check_title("Harbor strike", [article], None)
 
 
 def test_story_config_defaults_and_env(monkeypatch):
@@ -566,7 +606,7 @@ async def test_story_written_before_its_section_without_duplicates(db, ollama, c
 async def test_story_calls_are_capped_and_the_rest_fall_back(db, ollama, claude, credentials):
     cfg = config(ollama, claude, max_calls=1)
     strike_story(db)
-    add_article(db, 3, keys=TRIAL, hint=True)
+    add_article(db, 3, keys=TRIAL)
     add_article(db, 4, keys=TRIAL)
     add_article(db, 5, keys=TRIAL[:2])  # the trial story has more items today: it goes first
     plan, _, _ = await prepare(db, cfg)
@@ -585,7 +625,7 @@ async def test_pinned_story_is_written_first(db, ollama, claude, credentials):
     cfg = config(ollama, claude, max_calls=1)
     strike_story(db)
     for n in (3, 4, 5):
-        add_article(db, n, keys=TRIAL, hint=n == 3)
+        add_article(db, n, keys=TRIAL)
     await prepare(db, cfg, "2026-03-01")
     store.pin(db, "example-bay-bridge-harbor-strike", TODAY)
     db.conn.execute("DELETE FROM story_items")
@@ -946,7 +986,7 @@ def _run_with_story_fields(tmp_path: Path, monkeypatch, name: str):
         stub = StubOllama()
         stub.set_extraction_extra(
             lambda title: (
-                {"section": "world-news", "topic_keys": STRIKE, "ongoing_hint": True}
+                {"section": "world-news", "topic_keys": STRIKE}
                 if title.startswith("World")
                 or any(a["title"] == title and a["category"] == "World" for a in fixture)
                 else None

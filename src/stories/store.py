@@ -235,6 +235,11 @@ def items(db: Any, story_id: int, on: str | None = None) -> list[dict[str, Any]]
     return [dict(r) for r in rows]
 
 
+def set_title(db: Any, story_id: int, title: str) -> None:
+    _conn(db).execute("UPDATE stories SET title = ? WHERE id = ?", (title, story_id))
+    _conn(db).commit()
+
+
 def set_background(db: Any, story_id: int, background: str) -> None:
     _conn(db).execute("UPDATE stories SET background = ? WHERE id = ?", (background, story_id))
     _conn(db).commit()

@@ -1,15 +1,16 @@
 """Story matching: keyword shortlist, then one local-model yes/no on the top candidate.
 
 ``topic_keys`` name the story ("Example Bay bridge", "harbor strike"), not the subject.
-Keys are compared lower-cased with whitespace collapsed, and a story is a candidate only
-when it shares at least ``MIN_SHARED_KEYS`` keys with the article, so one shared generic
-key never matches. The same threshold groups articles into a new story.
+Keys are compared lower-cased with whitespace collapsed. They only shortlist; the local
+model decides.
 
-``ongoing_hint`` is noisy (the local model marked 53 of 76 articles ``ongoing`` on
-2026-12-08), so it never creates a story alone: a new story also needs at least two
-articles from two sources sharing keys.
+* Joining a story: two shared keys, or one of at least two words, put it on the shortlist.
+  Outlets word the rest differently from day to day. One shared single word never does.
+* Starting a story: two or more articles from two or more sources share two keys, and the
+  model says they all report one event that is still unfolding. (A per-article "ongoing"
+  flag was tried on live articles: true for 48 of 56, weather included.)
 
-Any Ollama failure counts as "no". Confirm calls are capped per run.
+Any Ollama failure counts as "no". Model calls are capped per run.
 """
 
 from __future__ import annotations
@@ -59,6 +60,28 @@ CONFIRM_SCHEMA = {
 }
 CONFIRM_TIMEOUT = 60.0
 
+# Marks a new-story request (the test stub keys on it).
+GROUP_MARKER = "check whether news articles belong to one developing story"
+
+GROUP_PROMPT = """You {marker}.
+
+{articles}
+Answer two questions.
+- same_event: do ALL of these articles report the same specific event, case, conflict, \
+bill or dispute? Sharing a person, company, place or subject is not enough.
+- more_coming: is this a matter that is still unfolding, so that new developments in the \
+coming days or weeks are likely (a trial, a war, a bill, an election, a change of \
+leadership, an investigation)? Answer false for a one-off event that is over.
+
+Reply as JSON: {{"same_event": true or false, "more_coming": true or false}}."""
+
+GROUP_SCHEMA = {
+    "type": "object",
+    "properties": {"same_event": {"type": "boolean"}, "more_coming": {"type": "boolean"}},
+    "required": ["same_event", "more_coming"],
+}
+MAX_STORY_KEYS = 20
+
 
 def norm_key(key: str) -> str:
     return " ".join(key.split()).lower()
@@ -74,12 +97,16 @@ def shared_keys(a: Iterable[Any], b: Iterable[Any]) -> set[str]:
 
 
 def shortlist(keys: Iterable[Any], stories: Iterable[Story]) -> list[tuple[Story, int]]:
-    """Stories sharing at least ``MIN_SHARED_KEYS`` keys, best first.
+    """Stories *keys* may belong to, best first; the model still has to confirm.
+
+    A story qualifies on ``MIN_SHARED_KEYS`` shared keys, or one of two or more words.
 
     Ordered by shared keys, then pinned, then most recently updated, then id.
     """
-    found = [(s, len(shared_keys(keys, s.keys))) for s in stories]
-    found = [(s, n) for s, n in found if n >= MIN_SHARED_KEYS]
+    shared = [(s, shared_keys(keys, s.keys)) for s in stories]
+    found = [
+        (s, len(k)) for s, k in shared if len(k) >= MIN_SHARED_KEYS or any(" " in x for x in k)
+    ]
     found.sort(key=lambda sn: sn[0].id)  # stable sorts: the last one is the primary key
     found.sort(key=lambda sn: sn[0].last_update, reverse=True)
     found.sort(key=lambda sn: (sn[1], sn[0].pinned), reverse=True)
@@ -107,6 +134,21 @@ async def confirm(config: OllamaConfig, story: Story, article: dict[str, Any]) -
         )
         return False
     return reply.get("same_story") is True
+
+
+async def is_developing_story(config: OllamaConfig, articles: list[dict[str, Any]]) -> bool:
+    """The local model's yes/no: do *articles* report one event still unfolding?"""
+    listed = "".join(
+        f"Article {n}: {a.get('title') or ''}\n{a.get('summary') or ''}\n\n"
+        for n, a in enumerate(articles, 1)
+    )
+    prompt = GROUP_PROMPT.format(marker=GROUP_MARKER, articles=listed)
+    try:
+        reply = await ollama_json(config, prompt, GROUP_SCHEMA, timeout=CONFIRM_TIMEOUT)
+    except (httpx.HTTPError, ValueError) as e:
+        logger.warning("Stories: new-story check failed (%s); treating as no", type(e).__name__)
+        return False
+    return reply.get("same_event") is True and reply.get("more_coming") is True
 
 
 class StoryMatcher:
@@ -155,18 +197,28 @@ class StoryMatcher:
         top = candidates[0][0]
         key = (article["id"], top.id)
         if key not in self._decisions:
-            if self.confirms >= self.max_confirms:
-                if not self._cap_logged:
-                    logger.warning(
-                        "Stories: confirm cap reached (%d calls, STORY_MAX_CONFIRMS); "
-                        "remaining articles stay unmatched",
-                        self.max_confirms,
-                    )
-                    self._cap_logged = True
+            if not self._spend():
                 return None
-            self.confirms += 1
             self._decisions[key] = await confirm(self._ollama, top, article)
         return top if self._decisions[key] else None
+
+    def _spend(self) -> bool:
+        """Count one model call; False (logged once) when the run's cap is used up."""
+        if self.confirms < self.max_confirms:
+            self.confirms += 1
+            return True
+        if not self._cap_logged:
+            logger.warning(
+                "Stories: confirm cap reached (%d calls, STORY_MAX_CONFIRMS); "
+                "remaining articles stay unmatched",
+                self.max_confirms,
+            )
+            self._cap_logged = True
+        return False
+
+    async def starts_story(self, articles: list[dict[str, Any]]) -> bool:
+        """Whether *articles* are one developing story; False once the cap is used up."""
+        return self._spend() and await is_developing_story(self._ollama, articles)
 
     def add(self, story: Story) -> None:
         self.stories.append(story)
@@ -189,24 +241,27 @@ def _title_from_keys(keys: list[str]) -> str:
     return title[:1].upper() + title[1:]
 
 
-def _new_stories(
+async def _new_stories(
     db: Any,
+    matcher: StoryMatcher,
     candidates: list[dict[str, Any]],
     today: str,
     allowed: int,
 ) -> list[tuple[Story, list[dict[str, Any]]]]:
     """Create up to *allowed* stories from unfiled *candidates* (one section each).
 
-    A seed with ``ongoing_hint`` gathers the unfiled articles of its section sharing at
-    least ``MIN_SHARED_KEYS`` keys with it; the group qualifies with 2+ articles from 2+
-    sources. The story's keys are the seed's keys shared with another member.
+    A seed gathers the unfiled articles of its section sharing at least
+    ``MIN_SHARED_KEYS`` keys with it. The group qualifies with 2+ articles from 2+ sources
+    and the model's yes. The story keeps every member's keys, shared ones first, so
+    tomorrow's article can match any outlet's wording.
     """
     created: list[tuple[Story, list[dict[str, Any]]]] = []
     used: set[int] = set()
+    rejected: set[frozenset[int]] = set()
     for seed in candidates:
         if len(created) >= allowed:
             break
-        if not seed.get("ongoing_hint") or seed["id"] in used:
+        if seed["id"] in used:
             continue
         members = [seed] + [
             a
@@ -219,8 +274,17 @@ def _new_stories(
         sources = {(a.get("source") or "").strip().lower() for a in members}
         if len(members) < 2 or len(sources) < 2:
             continue
+        group = frozenset(a["id"] for a in members)
+        if group in rejected:
+            continue
+        if not await matcher.starts_story(members):
+            rejected.add(group)
+            continue
         others = norm_keys(k for a in members[1:] for k in a["topic_keys"])
-        keys = [k for k in seed["topic_keys"] if norm_key(k) in others]
+        common = [k for k in seed["topic_keys"] if norm_key(k) in others]
+        by_norm = {norm_key(k): k for a in reversed(members) for k in a["topic_keys"]}
+        keys = common + [k for n, k in by_norm.items() if n not in norm_keys(common)]
+        keys = keys[:MAX_STORY_KEYS]
         story = store.create_story(
             db,
             title=_title_from_keys(keys),
@@ -262,7 +326,7 @@ async def prepare_stories(
     ids = [a["id"] for a in articles]
     fields = db.get_extraction_story_fields(ids)
     for a in articles:
-        a.update(fields.get(a["id"], {"ongoing_hint": False, "topic_keys": []}))
+        a.update(fields.get(a["id"], {"topic_keys": []}))
     filed = store.filed_articles(db, ids)
 
     # Existing stories (any section that has one): reactivates dormant ones.
@@ -279,7 +343,7 @@ async def prepare_stories(
     candidates = [
         a for a in articles if a["id"] not in filed and a["_section"] in enabled and a["topic_keys"]
     ]
-    for story, members in _new_stories(db, candidates, today, allowed):
+    for story, members in await _new_stories(db, matcher, candidates, today, allowed):
         matcher.add(story)
         run.new += 1
         for a in members:

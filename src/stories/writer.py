@@ -42,6 +42,7 @@ from .store import Story, StoryPlan, StoryRun
 logger = logging.getLogger(__name__)
 
 BACKGROUND_MAX_WORDS = 120
+TITLE_MAX_WORDS = 8
 TODAY_MIN_WORDS = 50
 TODAY_MAX_WORDS = 200
 
@@ -49,7 +50,7 @@ STORY_SYSTEM_PROMPT = f"""\
 You write today's update for one ongoing news story in a daily briefing. You are given \
 the story's title, its background so far, and today's numbered articles about it.
 
-Reply with one JSON object and nothing else: {{"today": "...", "background": "..."}}
+Reply with one JSON object and nothing else: {{"today": "...", "background": "...", "title": "..."}}
 
 today: what happened in this story according to today's articles.
 - Use only facts stated in today's articles. No outside knowledge, no evaluation, \
@@ -73,7 +74,11 @@ background: the story so far, for a reader who has not followed it.
 - At most {BACKGROUND_MAX_WORDS} words, plain prose, no citation markers.
 - Start from the background you are given and change it only to add what today's \
 articles establish. Keep its facts unless today's articles contradict them.
-- Every fact must be stated in the given background or today's articles. Nothing else."""
+- Every fact must be stated in the given background or today's articles. Nothing else.
+
+title: a plain, neutral name for the whole story that will still fit next week, at most \
+{TITLE_MAX_WORDS} words, sentence case, no verdict and no news of the day (for example \
+"Harbor strike at Port Vela")."""
 
 
 def build_story_request(config: Config, story: Story, articles: list[dict], today: str) -> dict:
@@ -151,6 +156,28 @@ def check_background(
     return new
 
 
+def parse_title(text: str) -> str:
+    """The reply's ``title`` on one line, or "". The reply has parsed already."""
+    title = json.loads(text[text.find("{") : text.rfind("}") + 1]).get("title")
+    return " ".join(title.split()) if isinstance(title, str) else ""
+
+
+def check_title(title: str, articles: list[dict], validator: ValidatorRun | None) -> bool:
+    """True if *title* is short enough and grounded in today's *articles*."""
+    if not title or len(title.split()) > TITLE_MAX_WORDS:
+        return False
+    validator = validator or ValidatorRun()
+    return (
+        check_chunk(
+            title,
+            [grounding_text(a) for a in articles],
+            allowlist=validator.allowlist,
+            phrases=validator.phrases,
+        )
+        is None
+    )
+
+
 def _order(stories: list[Story]) -> list[Story]:
     """Pinned first, then the most items today, then oldest story first."""
     return sorted(stories, key=lambda s: (not s.pinned, -len(s.items_today), s.id))
@@ -202,6 +229,7 @@ async def write_stories(
     segments: dict[str, list[dict]] = {}
     used: set[int] = set()
     backgrounds: list[tuple[int, str]] = []
+    titles: list[tuple[int, str]] = []
     calls = 0
     stories = [s for s in plan.stories.values() if any(i in available for i in s.items_today)]
     for story in _order(stories):
@@ -242,6 +270,13 @@ async def write_stories(
             background = story.background
         else:
             backgrounds.append((story.id, background))
+        # A new story is named after its keys until its first update names it properly.
+        # Later titles are ignored, so a story keeps its name (or the operator's).
+        if story.started == plan.today:
+            title = parse_title(reply.text)
+            if check_title(title, articles, validator):
+                story.title = title
+                titles.append((story.id, title))
         items = [i for i in store.items(db, story.id, plan.today) if i["article"] in ids]
         segments.setdefault(category, []).append(
             _segment(story, category, plan.today, background, draft, items)
@@ -250,4 +285,6 @@ async def write_stories(
         story_run.written += 1
     for story_id, background in backgrounds:
         store.set_background(db, story_id, background)
+    for story_id, title in titles:
+        store.set_title(db, story_id, title)
     return segments, used

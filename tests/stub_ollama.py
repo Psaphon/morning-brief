@@ -16,6 +16,7 @@ BRIEFING_MARKER = "write a structured daily intelligence briefing"
 EXTRACTION_MARKER = "extract the facts from the following news article"
 FILING_MARKER = "extract the reported figures from the following earnings release"
 STORY_CONFIRM_MARKER = "decide whether a news article is part of an ongoing story"
+STORY_GROUP_MARKER = "check whether news articles belong to one developing story"
 CANNED_SUMMARY = "A canned two-sentence summary. It exists only for tests."
 CANNED_DETAIL = "A canned detail sentence."
 MALFORMED_REPLY = '{"what_happened": "cut off mid-'
@@ -87,6 +88,8 @@ class _Handler(BaseHTTPRequestHandler):
         section = re.match(r"Section: (.*)", body.get("prompt", ""))
         if section:  # a bakeoff section request: plain text, keyed by section
             text = self.server.section_replies.get(section.group(1), CANNED_SUMMARY)  # type: ignore[attr-defined]
+        elif STORY_GROUP_MARKER in body.get("prompt", ""):
+            text = json.dumps(self.server.story_group)  # type: ignore[attr-defined]
         elif STORY_CONFIRM_MARKER in body.get("prompt", ""):
             text = self.server.story_confirm_reply(body["prompt"])  # type: ignore[attr-defined]
         elif FILING_MARKER in body.get("prompt", ""):
@@ -120,6 +123,8 @@ class _Server(ThreadingHTTPServer):
         self.filing_reply: Any = {}
         # Story confirm replies: a bool, or callable(prompt) -> bool or raw str.
         self.story_confirm: Any = True
+        # New-story check reply.
+        self.story_group: Any = {"same_event": True, "more_coming": True}
         # Merged into every extraction reply: callable(title) -> dict (or None).
         self.extraction_extra: Any = None
         self._lock = threading.Lock()
@@ -193,6 +198,10 @@ class StubOllama:
     def set_ticker_sentiment(self, value: Any) -> None:
         """Add ``ticker_sentiment`` to every extraction reply: a value or ``callable(title)``."""
         self._server.ticker_sentiment = value
+
+    def set_story_group(self, reply: Any) -> None:
+        """Answer new-story checks with *reply* (sent as JSON)."""
+        self._server.story_group = reply
 
     def set_story_confirm(self, answer: Any) -> None:
         """Answer story-confirm calls: a bool, or ``callable(prompt)`` -> bool or raw str."""

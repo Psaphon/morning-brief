@@ -105,11 +105,12 @@ The old whole-brief path keyed by `ANTHROPIC_API_KEY` in the environment was rem
 ### Story threads
 
 Multi-week stories (a trial, a strike, a bill) become persistent threads stored in the `stories`
-and `story_items` tables, outside the 2-day article retention. Extraction adds `ongoing_hint` and
-3–6 `topic_keys` naming the story itself. An article joins a known story when it shares at least
-two keys with it and the local model confirms the top candidate (any Ollama error counts as "no").
-A new story needs at least two articles from two sources sharing two keys, one of them with
-`ongoing_hint`, in a configured section. With `SUMMARY_WRITER=claude` each story with items today
+and `story_items` tables, outside the 2-day article retention. Extraction adds
+3–6 `topic_keys` naming the story itself. An article is compared with
+a known story when they share two keys, or one specific phrase, and joins it if the local model
+confirms. A new story needs at least two articles from two sources sharing two keys, in a
+configured section, and the local model's yes that they report one event still unfolding. Any
+Ollama error counts as "no". With `SUMMARY_WRITER=claude` each story with items today
 gets one Claude call (a cited `today` update plus a background of at most 120 words, checked so it
 cannot drift); the page shows it at the top of its section with a "Day N" badge and a collapsed
 "The story so far". A story that is not written (cap, error, failed validation) hands its articles

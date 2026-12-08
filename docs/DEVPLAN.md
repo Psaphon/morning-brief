@@ -1888,8 +1888,8 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 ### Acceptance Criteria
 
 - [x] **Storage:** SQLite tables `stories` (slug, title, section, background, started, last_update, status active|dormant|closed, pinned) and `story_items` (story, article, date).
-- [x] **Matching:** extraction adds `ongoing_hint` and `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
-- [x] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and at least one has `ongoing_hint`, only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
+- [x] **Matching:** extraction adds `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
+- [x] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and the local model says they report one event still unfolding (a per-article `ongoing_hint` was true for 48 of 56 live articles, so it was dropped), only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
 - [x] **Updates:** each active story with items today gets one Claude call returning a cited `today` paragraph and an updated `background` of at most 120 words. Story calls per run are capped by config (default 5); a stub Claude client records the call count. Stories beyond the cap fall back to the normal section summary.
 - [x] **No duplicates:** articles used in a story are removed from that section's summary input. The fixture page shows no fact twice.
 - [x] **Lifecycle:** with a fake clock, a story with no items for `STORY_DORMANT_DAYS` (default 10) goes dormant, and one dormant for 60 days closes. `freshness-gate`'s hook now returns True for articles matched to active stories.
