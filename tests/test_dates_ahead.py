@@ -256,6 +256,11 @@ def test_text_is_the_first_sentence_naming_the_date():
     assert e.text == "The treaty is set to expire on December 12."
 
 
+def test_abbreviated_month_keeps_its_sentence_whole():
+    [e] = select([cand(what="Officials met. The treaty expires Dec. 12 at noon. Talks go on.")])
+    assert e.text == "The treaty expires Dec. 12 at noon."
+
+
 def test_text_can_come_from_details():
     detail = "Talks resume before the December 12 deadline."
     [e] = select([cand(what="Fictland officials met.", details=["Nothing else.", detail])])
@@ -306,7 +311,7 @@ def test_entry_outlives_article_retention(db):
     assert db.conn.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 0
     [shown] = da.load(db, TODAY, 30, 10)
     assert shown["url"] == "https://news.example.test/treaty"
-    assert shown["text"] == "Fictland treaty nears its end"
+    assert shown["text"] == TREATY
 
 
 def test_same_url_moves_its_row(db):
