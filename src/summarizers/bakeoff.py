@@ -161,7 +161,7 @@ def score_claude(segments: list[dict] | None, sections: dict[str, list[dict]]) -
     scores: dict[str, Score] = {}
     for seg in segments or []:
         topic = seg.get("topic")
-        if topic not in sections:
+        if topic not in sections or seg.get("kind") == "story":
             continue
         writer = seg.get("writer")
         if writer == "claude":

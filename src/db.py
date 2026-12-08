@@ -147,6 +147,36 @@ CREATE TABLE IF NOT EXISTS filing_facts (
     extracted_at TEXT NOT NULL,
     error TEXT
 );
+
+-- Story threads (src/stories/store.py). Like the filings tables, deliberately outside the
+-- 2-day article retention: story_items keeps its own copy of what it shows (title, url,
+-- source, date) and has no foreign key to articles, so deleting an article breaks nothing.
+-- An article belongs to at most one story. Dates are UTC YYYY-MM-DD.
+CREATE TABLE IF NOT EXISTS stories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    section TEXT NOT NULL,
+    keys TEXT NOT NULL DEFAULT '[]',
+    background TEXT NOT NULL DEFAULT '',
+    started TEXT NOT NULL,
+    last_update TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'dormant', 'closed')),
+    pinned INTEGER NOT NULL DEFAULT 0,
+    status_since TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS story_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    story INTEGER NOT NULL REFERENCES stories(id),
+    article INTEGER UNIQUE NOT NULL,
+    date TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_story_items_story ON story_items(story, date);
+
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_fetched ON articles(fetched_at);
@@ -648,6 +678,34 @@ class Database:
                     if isinstance(data.get(key), list)
                     else []
                     for key in ("people", "claims")
+                }
+        return out
+
+    def get_extraction_story_fields(self, article_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """Stored ``topic_keys`` per article id.
+
+        Extractions saved before story threads, posts, and malformed values give
+        ``{"topic_keys": []}``.
+        """
+        from .summarizers.schema import clean_topic_keys
+
+        out: dict[int, dict[str, Any]] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    data = json.loads(row["json"])
+                except json.JSONDecodeError:
+                    data = {}
+                if not isinstance(data, dict):
+                    data = {}
+                out[row["article_id"]] = {
+                    "topic_keys": clean_topic_keys(data.get("topic_keys")),
                 }
         return out
 

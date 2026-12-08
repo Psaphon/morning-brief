@@ -28,7 +28,7 @@ from .http import make_client
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
-from .processors.freshness import exclude_teasers, is_fresh, lacks_event_date
+from .processors.freshness import exclude_teasers, is_fresh, is_stale, lacks_event_date
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
     ReaderLaneDB,
@@ -41,6 +41,7 @@ from .processors.posts import group_posts
 from .processors.reading import build_pool, build_reading
 from .publishers.html import render_dashboard
 from .publishers.terminal import render_terminal
+from .stories.store import StoryPlan, StoryRun
 from .summarizers.claude_writer import WriterRun
 from .summarizers.local import (
     extract_post,
@@ -191,6 +192,75 @@ async def _build_reading(config, reader_db, todays: list[dict], lanes, interests
     except Exception:
         logger.exception("Reading section failed; page renders without it")
         return []
+
+
+def _load_story_matcher(config, db, today: str):
+    """Story lifecycle for *today*, then a matcher over the open stories; None if off.
+
+    Never raises: on any error the run continues as if the feature were off.
+    """
+    if not config.stories.enabled:
+        return None
+    try:
+        from .stories import store
+        from .stories.match import StoryMatcher
+
+        cfg = config.stories
+        store.update_lifecycle(db, today, cfg.dormant_days, cfg.close_days)
+        return StoryMatcher.load(db, config)
+    except Exception:
+        logger.exception("Story threads unavailable this run; brief continues without them")
+        return None
+
+
+async def _stale_story_ids(config, matcher, results, by_id, sections) -> set[int]:
+    """Ids of today's stale facts that match an active story (the freshness hook).
+
+    Only stale extractions are looked at; with no active story no model call is made.
+    Never raises.
+    """
+    if matcher is None or not matcher.has_active:
+        return set()
+    try:
+        from .stories.match import section_id, stale_story_matches
+
+        stale = []
+        for result in results:
+            extraction = result.extraction if result.success else None
+            if not extraction or not is_stale(extraction, freshness_days=config.freshness_days):
+                continue
+            article = by_id[result.article_id]
+            sid = extraction.get("section")
+            if sections is None or sid not in sections.names:
+                sid = section_id(article.get("category"), sections)
+            stale.append(
+                {
+                    "id": result.article_id,
+                    "title": article.get("title", ""),
+                    "summary": extraction.get("what_happened", ""),
+                    "topic_keys": extraction.get("topic_keys") or [],
+                    "_section": sid,
+                }
+            )
+        return await stale_story_matches(matcher, stale)
+    except Exception:
+        logger.exception("Story freshness hook failed; stale facts are dropped as usual")
+        return set()
+
+
+async def _prepare_stories(
+    config, reader_db, matcher, sections, today: str, run: StoryRun
+) -> StoryPlan | None:
+    """Match today's articles to stories and create new ones; None if off or on error."""
+    if matcher is None:
+        return None
+    try:
+        from .stories.match import prepare_stories
+
+        return await prepare_stories(reader_db, config, matcher, sections, today, run)
+    except Exception:
+        logger.exception("Story matching failed; brief continues without stories")
+        return None
 
 
 async def run_pipeline() -> None:
@@ -364,6 +434,9 @@ async def run_pipeline() -> None:
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
         missing_event_dates: list[int] = []  # facts saved with no parseable event_date
+        story_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        story_run = StoryRun()
+        story_matcher = _load_story_matcher(config, db, story_day)
         try:
             unsummarized_all = db.get_unsummarized_articles()
             candidates = filter_lane(unsummarized_all, "reader", lanes)
@@ -408,6 +481,7 @@ async def run_pipeline() -> None:
                 )
                 results = post_results + results
                 by_id = {a["id"]: a for a in unsummarized}
+                story_ids = await _stale_story_ids(config, story_matcher, results, by_id, sections)
                 saved = 0
                 for result in results:
                     if result.success and result.extraction:
@@ -442,6 +516,7 @@ async def run_pipeline() -> None:
                             extraction,
                             by_id[result.article_id],
                             freshness_days=config.freshness_days,
+                            active_story=lambda a: a.get("id") in story_ids,
                         ):
                             # Same flag as a failed extraction: out of the briefing, not retried.
                             db.mark_extraction_failed(result.article_id)
@@ -477,7 +552,12 @@ async def run_pipeline() -> None:
         logger.info("Generating daily briefing...")
         reader_db = ReaderLaneDB(db, lanes, sections)  # briefing reads reader-lane articles only
         writer_run = WriterRun()
-        briefing = await write_sections(reader_db, config, validator, writer_run)
+        story_plan = await _prepare_stories(
+            config, reader_db, story_matcher, sections, story_day, story_run
+        )
+        briefing = await write_sections(
+            reader_db, config, validator, writer_run, stories=story_plan, story_run=story_run
+        )
         if briefing:
             logger.info("Daily briefing ready (%d chars)", len(briefing))
         else:
@@ -569,6 +649,8 @@ async def run_pipeline() -> None:
             writer_status["writer"] = writer_run.metadata()
         if writer_run.alerts:
             writer_status["alerts"] = writer_run.alerts
+        if config.stories.enabled:
+            writer_status["stories"] = story_run.metadata()
 
         _write_status(
             data_dir,

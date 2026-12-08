@@ -97,12 +97,26 @@ def build_cited_sections(
     position in ``segments`` so the page can pair the two. Citation numbers are
     1-based in first-cited order within the section. Ids missing from
     ``articles_by_id`` produce no cite entry and no source.
+
+    A ``kind: "story"`` segment also carries ``kind``, ``title``, ``day`` and
+    ``background``; its own ``sources`` (copies kept by the story store) resolve ids
+    that are no longer among the page's articles. All of it is plain text: the page
+    sets it with ``textContent``.
     """
     sections: list[dict[str, Any]] = []
     for index, seg in enumerate(segments or []):
         cited_text = seg.get("cited_text")
         if not cited_text:
             continue
+        is_story = seg.get("kind") == "story"
+        lookup = articles_by_id
+        if is_story:
+            own = {
+                str(src.get("id")): src
+                for src in seg.get("sources") or []
+                if isinstance(src, dict) and src.get("id") is not None
+            }
+            lookup = {**own, **articles_by_id}
         numbers: dict[str, int] = {}
         sources: list[dict[str, Any]] = []
         paragraphs: list[list[dict[str, Any]]] = []
@@ -122,7 +136,7 @@ def build_cited_sections(
                 cite: list[int] = []
                 for raw in m.group(1).split(","):
                     key = raw.strip()
-                    art = articles_by_id.get(key)
+                    art = lookup.get(key)
                     if art is None:
                         continue
                     if key not in numbers:
@@ -147,15 +161,23 @@ def build_cited_sections(
                 if "text" in part:
                     part["text"] = part["text"].replace("[[", "").replace("]]", "")
             paragraphs.append(parts)
-        sections.append(
-            {
-                "index": index,
-                "topic": seg.get("topic", ""),
-                "writer": seg.get("writer"),
-                "paragraphs": paragraphs,
-                "sources": sources,
-            }
-        )
+        section: dict[str, Any] = {
+            "index": index,
+            "topic": seg.get("topic", ""),
+            "writer": seg.get("writer"),
+            "paragraphs": paragraphs,
+            "sources": sources,
+        }
+        if is_story:
+            day = seg.get("day")
+            section.update(
+                kind="story",
+                title=str(seg.get("title") or seg.get("topic") or ""),
+                category=str(seg.get("category") or ""),
+                day=day if isinstance(day, int) and day > 0 else None,
+                background=str(seg.get("background") or ""),
+            )
+        sections.append(section)
     return sections
 
 
@@ -353,7 +375,9 @@ def render_dashboard(
 
     cited_sections = build_cited_sections(briefing_segments, articles_by_id)
     # The header counts the sections the page renders: the brief's, else the categories.
-    section_count = len(cited_sections) if cited_sections else len(categories)
+    # Story blocks sit inside their section and are not counted as sections.
+    written = [s for s in cited_sections if s.get("kind") != "story"]
+    section_count = len(written) if written else len(categories)
 
     html = template.render(
         date=now.strftime("%A, %B %-d, %Y"),

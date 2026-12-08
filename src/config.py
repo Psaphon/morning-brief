@@ -122,6 +122,51 @@ class WriterConfig:
     price_out_per_mtok: float | None = None
 
 
+DEFAULT_STORY_SECTIONS = ("world-news", "us-politics", "crypto")
+
+
+@dataclass
+class StoryConfig:
+    """Story threads (``STORY_*`` env vars); see ``src/stories/``."""
+
+    enabled: bool = True
+    sections: tuple[str, ...] = DEFAULT_STORY_SECTIONS  # section ids that may start stories
+    new_per_day: int = 2
+    max_calls: int = 5  # Claude story calls per run
+    dormant_days: int = 10
+    close_days: int = 60  # days dormant before a story closes
+    max_confirms: int = 20  # local-model yes/no calls per run
+
+
+def _int_env(name: str, default: int, minimum: int = 0) -> int:
+    """An int setting; unset or unparseable gives *default* (warning), clamped to *minimum*."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("%s is not an integer; using %d", name, default)
+        return default
+    return max(minimum, value)
+
+
+def _story_config() -> StoryConfig:
+    d = StoryConfig()
+    raw_sections = os.environ.get("STORY_SECTIONS", "")
+    sections = tuple(s.strip() for s in raw_sections.split(",") if s.strip())
+    return StoryConfig(
+        enabled=os.environ.get("STORY_THREADS_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
+        sections=sections or d.sections,
+        new_per_day=_int_env("STORY_NEW_PER_DAY", d.new_per_day),
+        max_calls=_int_env("STORY_MAX_CALLS", d.max_calls),
+        dormant_days=_int_env("STORY_DORMANT_DAYS", d.dormant_days, minimum=1),
+        close_days=_int_env("STORY_CLOSE_DAYS", d.close_days, minimum=1),
+        max_confirms=_int_env("STORY_MAX_CONFIRMS", d.max_confirms),
+    )
+
+
 @dataclass
 class Config:
     ollama: OllamaConfig = field(default_factory=OllamaConfig)
@@ -160,6 +205,7 @@ class Config:
     backfill_window_utc: str = "05:00-07:45"
     filings_history_path: Path = Path("data/filings-history.jsonl")
     filing_facts: FilingFactsConfig = field(default_factory=FilingFactsConfig)
+    stories: StoryConfig = field(default_factory=StoryConfig)
 
 
 def contact_from_env() -> tuple[str, str]:
@@ -302,4 +348,5 @@ def load_config() -> Config:
         if (v := os.environ.get("FILINGS_HISTORY_PATH", "").strip())
         else Path(os.environ.get("SIGNALS_DIR", "data/signals")).parent / "filings-history.jsonl",
         filing_facts=_filing_facts_config(),
+        stories=_story_config(),
     )

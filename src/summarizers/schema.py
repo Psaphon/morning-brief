@@ -29,6 +29,10 @@ DETAIL_MAX_WORDS = 30
 
 STATUSES = ("happened", "scheduled", "ongoing")
 
+# Story threads: at most this many topic keys, each at most TOPIC_KEY_MAX_WORDS words.
+MAX_TOPIC_KEYS = 6
+TOPIC_KEY_MAX_WORDS = 6
+
 # Attribution: who is named (with the role the article gives them) and who said what.
 # A claim of kind "quoted" or "reported" must name its speaker; a plain "stated" fact
 # need not. Both lists are optional so an older reply (or stub) without them still parses.
@@ -61,6 +65,17 @@ SECTION_IDS = (
     "sports",
     "reading",
     "drop",
+)
+
+# What a reply must hold to be used. The request asks for more (EXTRACTION_SCHEMA).
+PARSE_REQUIRED = (
+    "what_happened",
+    "details",
+    "entities",
+    "numbers",
+    "event_date",
+    "status",
+    "is_roundup",
 )
 
 EXTRACTION_SCHEMA: dict = {
@@ -100,17 +115,25 @@ EXTRACTION_SCHEMA: dict = {
         },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
         "kind": {"type": "string", "enum": list(KINDS)},
+        # Story threads: keys that name the story itself. Malformed values become [].
+        "topic_keys": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": MAX_TOPIC_KEYS,
+        },
         # Optional: only asked for when the article matched tickers (see the prompt).
         "ticker_sentiment": {"type": "object", "additionalProperties": {"type": "integer"}},
     },
     "required": [
-        "what_happened",
-        "details",
-        "entities",
-        "numbers",
-        "event_date",
-        "status",
-        "is_roundup",
+        *PARSE_REQUIRED,
+        # Required of the model, not of the parser. The model may skip an optional field:
+        # adding topic_keys made it jump past people, claims, section and kind on every
+        # article (2026-12-08).
+        "people",
+        "claims",
+        "section",
+        "kind",
+        "topic_keys",
     ],
 }
 
@@ -262,6 +285,28 @@ def _clean_ticker_sentiment(value: Any, allowed: frozenset[str]) -> dict[str, in
     return clean
 
 
+def clean_topic_keys(value: Any) -> list[str]:
+    """Topic keys as written, whitespace collapsed, case-insensitive repeats removed.
+
+    Never raises: a non-list becomes ``[]``; non-strings, empty keys and keys longer than
+    ``TOPIC_KEY_MAX_WORDS`` words are dropped; at most ``MAX_TOPIC_KEYS`` are kept.
+    Matching compares them lower-cased (``src/stories/match.py``).
+    """
+    if not isinstance(value, list):
+        return []
+    keys: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        key = " ".join(item.split())
+        if not key or len(key.split()) > TOPIC_KEY_MAX_WORDS or key.lower() in seen:
+            continue
+        seen.add(key.lower())
+        keys.append(key)
+    return keys[:MAX_TOPIC_KEYS]
+
+
 def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = ()) -> dict:
     """Parse and validate a model reply; ``what_happened`` is trimmed to *max_words*.
 
@@ -280,6 +325,8 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     ``ticker_sentiment`` keeps only keys in *allowed_tickers* whose value is exactly the
     int -1, 0 or 1; it is ``{}`` when nothing valid remains and never raises.
 
+    ``topic_keys`` is cleaned by ``clean_topic_keys`` and never raises.
+
     Raises:
         ExtractionError: not valid JSON, not an object, a field is missing or of the
             wrong type, ``status`` is not an allowed value, or ``event_date`` is
@@ -292,7 +339,7 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
     if not isinstance(data, dict):
         raise ExtractionError("reply is not a JSON object")
 
-    for name in EXTRACTION_SCHEMA["required"]:
+    for name in PARSE_REQUIRED:
         if name not in data:
             raise ExtractionError(f"missing field {name!r}")
 
@@ -341,4 +388,5 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
         "ticker_sentiment": _clean_ticker_sentiment(
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),
+        "topic_keys": clean_topic_keys(data.get("topic_keys")),
     }

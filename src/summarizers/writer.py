@@ -16,6 +16,8 @@ import httpx
 
 from ..config import Config
 from ..http import make_client
+from ..stories.store import StoryPlan, StoryRun
+from ..stories.writer import write_stories
 from ..validators.grounding import ValidatorRun
 from .claude_writer import (
     SectionDraft,
@@ -132,10 +134,18 @@ async def write_sections(
     config: Config,
     validator: ValidatorRun | None = None,
     run: WriterRun | None = None,
+    stories: StoryPlan | None = None,
+    story_run: StoryRun | None = None,
 ) -> str | None:
     """Write today's briefing and save it; returns the rendered text, or None.
 
     *run* collects the writer's counts and alerts for ``last_run.json``.
+
+    *stories* (claude writer only) are today's matched stories: each written story is a
+    ``kind: "story"`` segment placed before its section's segment, and its articles leave
+    that section's input. A section left with no articles makes no call and shows only
+    its stories. Any exception in story writing is logged and the brief is written as if
+    there were no stories. *story_run* collects the story counts.
     """
     writer = config.writer
     if writer.mode != "claude":
@@ -167,8 +177,16 @@ async def write_sections(
 
     segments: list[dict] = []
     cap_reached = False
+    story_run = story_run if story_run is not None else StoryRun()
     async with make_client() as client:
+        story_segments, used = await _write_stories(
+            client, db, config, api_key, stories, sections, validator, run, story_run
+        )
         for section, section_articles in sections.items():
+            segments.extend(story_segments.get(section, []))
+            section_articles = [a for a in section_articles if a["id"] not in used]
+            if not section_articles:
+                continue  # every article went to a story: no empty writer call
             run.sections += 1
             draft: SectionDraft | None = None
             stats: dict = {}
@@ -187,15 +205,52 @@ async def write_sections(
 
     _fallback_alert(run)
     rendered = "\n\n".join(s["text"] for s in segments)
-    model = writer.model if run.claude else config.ollama.model
+    model = writer.model if run.claude or story_run.written else config.ollama.model
     db.save_briefing(today, rendered, model, json.dumps(segments))
     logger.info(
-        "Daily briefing generated (%d chars): %d sections by Claude, %d local fallback",
+        "Daily briefing generated (%d chars): %d sections by Claude, %d local fallback, %d stories",
         len(rendered),
         run.claude,
         run.fallback,
+        story_run.written,
     )
     return rendered
+
+
+async def _write_stories(
+    client: httpx.AsyncClient,
+    db,
+    config: Config,
+    api_key: str,
+    plan: StoryPlan | None,
+    sections: dict[str, list[dict]],
+    validator: ValidatorRun | None,
+    run: WriterRun,
+    story_run: StoryRun,
+) -> tuple[dict[str, list[dict]], set[int]]:
+    """Story segments by section and the article ids they used; never raises."""
+    if plan is None or not plan.stories:
+        return {}, set()
+    available = {a["id"]: (section, a) for section, arts in sections.items() for a in arts}
+    try:
+        return await write_stories(
+            client,
+            db,
+            config,
+            api_key,
+            plan,
+            available,
+            validator,
+            run,
+            story_run,
+            cap_reached=lambda: _cap_reached(db, config, run),
+            record_usage=lambda tin, tout: _record_usage(db, config.writer, run, tin, tout),
+        )
+    except Exception:
+        logger.exception("Story writing failed; the brief is written without stories")
+        story_run.fallback += story_run.written
+        story_run.written = 0
+        return {}, set()
 
 
 FALLBACK_ALERT_THRESHOLD = 3

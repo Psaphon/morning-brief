@@ -395,6 +395,102 @@ def filings_backfill(since: str | None, ignore_window: bool, counts: bool) -> No
         click.echo(summary.line())
 
 
+@cli.group()
+def stories() -> None:
+    """Story threads: list, close, pin and rename persistent stories."""
+
+
+def _utc_today() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _story_db() -> Database:
+    db = Database(load_config().database_path)
+    db.connect()
+    return db
+
+
+def _unknown_story(slug: str) -> click.ClickException:
+    return click.ClickException(f"No story with slug {slug!r} (see `stories list`).")
+
+
+@stories.command("list")
+@click.option("--all", "show_all", is_flag=True, help="Include closed stories.")
+def stories_list(show_all: bool) -> None:
+    """List stories: slug, status, day, items, title (pinned first)."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        statuses = store.STATUSES if show_all else ("active", "dormant")
+        found = store.list_stories(db, statuses)
+        if not found:
+            click.echo("No stories.")
+            return
+        today = _utc_today()
+        for s in found:
+            pin = "*" if s.pinned else " "
+            click.echo(
+                f"{pin} {s.slug:<40} {s.status:<8} {s.section:<12} "
+                f"Day {s.day(today):<4} {s.items:>3} items  {s.title}"
+            )
+    finally:
+        db.close()
+
+
+@stories.command("close")
+@click.argument("slug")
+def stories_close(slug: str) -> None:
+    """Close a story: it is never matched or written again."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        if not store.close(db, slug, _utc_today()):
+            raise _unknown_story(slug)
+        click.echo(f"Closed {slug}.")
+    finally:
+        db.close()
+
+
+@stories.command("pin")
+@click.argument("slug")
+@click.option("--unpin", is_flag=True, help="Remove the pin instead.")
+def stories_pin(slug: str, unpin: bool) -> None:
+    """Pin a story: written first, and never dormant or closed by age."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        if not store.pin(db, slug, _utc_today(), pinned=not unpin):
+            raise _unknown_story(slug)
+        click.echo(f"{'Unpinned' if unpin else 'Pinned'} {slug}.")
+    finally:
+        db.close()
+
+
+@stories.command("rename")
+@click.argument("slug")
+@click.argument("title")
+def stories_rename(slug: str, title: str) -> None:
+    """Change a story's title (the slug stays the same)."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        try:
+            found = store.rename(db, slug, title)
+        except ValueError as e:
+            raise click.ClickException(str(e)) from None
+        if not found:
+            raise _unknown_story(slug)
+        click.echo(f"Renamed {slug}.")
+    finally:
+        db.close()
+
+
 @cli.command()
 def deploy() -> None:
     """Deploy the latest dashboard to gh-pages branch."""

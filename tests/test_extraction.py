@@ -18,6 +18,7 @@ from src.summarizers.local import (
 from src.summarizers.schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
+    PARSE_REQUIRED,
     ExtractionError,
     parse_extraction,
     trim_words,
@@ -122,7 +123,7 @@ def test_parse_trims_what_happened_to_max_words():
     assert out["what_happened"] == "One two three."
 
 
-@pytest.mark.parametrize("field", list(EXTRACTION_SCHEMA["required"]))
+@pytest.mark.parametrize("field", list(PARSE_REQUIRED))
 def test_parse_rejects_missing_field(field):
     with pytest.raises(ExtractionError, match=field):
         parse_extraction(_without(field), 50)

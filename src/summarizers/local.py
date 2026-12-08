@@ -127,6 +127,9 @@ crypto means blockchain, tokens and exchanges only.
 "opinion" (a columnist's or author's view) or "essay" (history or explainer with no news \
 event). When unsure, use "news".
 - status: "happened", "scheduled" (still to come) or "ongoing".
+- topic_keys: 3 to 6 short keys that identify this specific story, not its subject: proper \
+names and specific terms copied from the article (for example "Example Bay bridge", \
+"harbor strike"). Never broad subjects such as "politics", "AI", "economy" or "crypto".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \
 One story told with background, several people, places, figures or reactions is NOT a roundup: \
@@ -455,6 +458,46 @@ async def summarize_single(
             success=False,
             error=error,
         )
+
+
+async def ollama_json(
+    config: OllamaConfig,
+    prompt: str,
+    schema: dict,
+    *,
+    num_predict: int = 64,
+    timeout: float = REQUEST_TIMEOUT,
+) -> dict:
+    """One structured-output ``/api/generate`` call; the reply parsed as a JSON object.
+
+    Thinking is off and the temperature 0 with the extraction seed, so the same prompt
+    gives the same answer. Raises ``httpx.HTTPError`` or ``ValueError`` (bad reply); the
+    caller decides what a failure means.
+    """
+    async with make_client() as client:
+        resp = await client.post(
+            f"{config.host}/api/generate",
+            json={
+                "model": config.model,
+                "prompt": prompt,
+                "stream": False,
+                "think": False,
+                "format": schema,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0,
+                    "seed": config.extract_seed,
+                    "num_predict": num_predict,
+                },
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        raw = resp.json().get("response", "")
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("reply is not a JSON object")
+    return data
 
 
 async def _async_sleep(seconds: float) -> None:
