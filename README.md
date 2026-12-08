@@ -259,6 +259,55 @@ signals for atrade) and `rnd` (stored only, never shown). A feed with no entry g
 shape; an entry replaces that feed's `lanes`, and an entry with `url` and `category` adds a new feed.
 A missing overlay file is skipped. See the commented example in `interests.example.toml`.
 
+### Flags for a downstream triage tool
+
+The brief can cast a cheap keyword net for a downstream triage tool; the judging happens there.
+The two share one host directory, named by `MORNING_BRIEF_LINK_DIR`:
+
+- `interests/*.toml`: flag files, written by the host and read by the brief (read-only).
+- `flags/YYYY-MM-DD.jsonl`: flag records, written by the brief.
+
+`scripts/run-pipeline.sh` adds `docker-compose.link.yml` only when the variable is set and both
+subdirectories exist; it mounts just those two at `/app/link`. Otherwise nothing changes.
+
+A flag file reads like an interests file with `action = "flag"`. Up to 20 files (100 KB each) are read
+in name order; a file there without that action is ignored with a warning, and bad files or entries
+are skipped with a warning. An operator interests file (`MORNING_BRIEF_INTERESTS`) that sets
+`action = "flag"` is a flag file too, and only that.
+
+```toml
+action = "flag"
+label = "Worth a look"   # optional: tags matching bullets on the page
+min_score = 3            # optional, default 3
+
+[keywords]
+"some project" = 3       # weight, an integer from 1 to 5
+```
+
+Flag files never change interest scores, article selection, the per-feed `min_interest` gate, section
+order or the token budget; they only add their label and produce flags. Today's articles in the
+`reader` or `reading` lane (not duplicates, posts, promos or roundups) are scored per file as the sum
+of the matching weights, and each counts once, under the file where it scores highest at or above that
+file's `min_score`. At most `FLAGS_PER_RUN` are written per run, highest score first, then newest, and
+no more than 2 per source; a URL flagged in the last 30 days is skipped. Each line is one
+ASCII-escaped JSON object with exactly these fields:
+
+```json
+{"url":"https://...","title":"...","source":"...","published":"2026-01-01T00:00:00Z","matched_keywords":["some project"],"score":3,"what_happened":"..."}
+```
+
+Records are untrusted data: http(s) URLs of at most 2,048 characters only, the title cut to 200
+characters, `what_happened` (the validated sentence, or `null` when the article was not extracted) cut
+to 60 words, control characters removed, never the full text. A file holds at most 50 records and
+1 MB. It is written atomically (a symlink at the target is refused); a same-day re-run keeps the
+earlier records and adds none twice, and the database learns the URLs only after the file is in place.
+Errors are logged and the brief goes on. `last_run.json` reports `flags: {files, matched, written}`.
+
+| Setting | Default |
+|---|---|
+| `MORNING_BRIEF_LINK_DIR` | unset: no link-directory flag files and no flags written |
+| `FLAGS_PER_RUN` | `5` flags per run (`0` turns flagging off) |
+
 ## Documentation
 
 - [CLAUDE.md](CLAUDE.md) — AI context, architecture, conventions

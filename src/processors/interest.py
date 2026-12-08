@@ -12,7 +12,8 @@ by ``:``; default ``~/.config/morning-brief/interests.toml``). Each file may hol
     min_interest = 2              # drop that feed's articles scoring below this
 
 Keywords merge across files (highest weight wins). With no files present the
-interests are empty and callers must behave exactly as before.
+interests are empty and callers must behave exactly as before. A file with
+``action = "flag"`` is a flag file only (``processors/flags.py``): it is skipped here.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 ENV_VAR = "MORNING_BRIEF_INTERESTS"
 DEFAULT_PATH = "~/.config/morning-brief/interests.toml"
 TEXT_CHARS = 2_000
+# ``action = "flag"`` makes a file a flag file only (see processors/flags.py).
+FLAG_ACTION = "flag"
 
 
 @dataclass
@@ -69,6 +72,10 @@ def load_interests(spec: str | None = None) -> Interests:
                 data = tomllib.load(fh)
         except (OSError, tomllib.TOMLDecodeError) as exc:
             logger.warning("Could not read interests file %s: %s", path, exc)
+            continue
+        if data.get("action") == FLAG_ACTION:
+            # A flag file (processors/flags.py): it labels and flags, never scores.
+            logger.info("Interests file %s is a flag file; not used for scoring", path)
             continue
 
         file_terms: set[str] = set()

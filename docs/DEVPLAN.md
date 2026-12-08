@@ -1105,26 +1105,44 @@ Fetch sources relevant to the tools this fleet runs, and show them in the brief,
 
 **Branch:** `feature/radar-flags`
 **Depends on:** interest-filter, output-validator
-**Status:** Held (deps)
+**Status:** Complete
 **Requires:** ai
 
 ### Goal
 
-Write stack-relevant articles to a flag outbox that a downstream triage tool ingests. The local model only casts a cheap keyword net; judging happens downstream.
+Write stack-relevant articles as flags that a downstream triage tool ingests. The brief only casts a cheap keyword net, in code; judging happens downstream.
 
 ### Acceptance Criteria
 
-- [ ] An interests file may set `action = "flag"` and `min_score` (default 3). Articles scoring at or above it on a flag file are appended to `$MORNING_BRIEF_FLAG_OUTBOX/YYYY-MM-DD.jsonl`. With the env var unset, the feature is off and nothing is written.
-- [ ] Record fields only: `url`, `title`, `source`, `published` (UTC), `matched_keywords`, `score`, `what_happened` (only if it passed the validator, otherwise null). Never full text. Title capped at 200 characters, `what_happened` at 60 words, control characters stripped. A test walks the file.
-- [ ] At most `FLAGS_PER_RUN` (config, default 5) per run, highest score first. URLs flagged in the last 30 days are skipped (state file). Writes are atomic (temp file plus rename).
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] The contract is one host directory, `MORNING_BRIEF_LINK_DIR`: `interests/*.toml` (flag files, read-only) and `flags/YYYY-MM-DD.jsonl` (flag records). `docker-compose.link.yml` mounts only those two at `/app/link`; `scripts/run-pipeline.sh` adds it only when the variable is set and both exist, alongside the credentials file when that applies. Otherwise the compose command is unchanged.
+- [x] A flag file sets `action = "flag"`, an optional `label`, `min_score` (default 3) and `[keywords]` (weights 1 to 5). Up to 20 files of 100 KB are read in name order; a link-directory file with another action or none is ignored with a warning; bad files and entries are skipped with a warning. An operator interests file with `action = "flag"` is a flag file only.
+- [x] Flag files add their label through the existing label path and never enter interest keywords or feed minimums: selection, the `min_interest` gate, section order and every model request body are identical with and without them (end-to-end test).
+- [x] Today's articles in the `reader` or `reading` lane, not duplicates, posts, promos or roundups, are scored per file; each counts once, under the file where it scores highest at or above `min_score`. At most `FLAGS_PER_RUN` (default 5; 0 turns it off) per run, highest score first, then newest, at most 2 per source. URLs flagged in the last 30 days are skipped (`flagged_urls` table, added to an existing database in place).
+- [x] Record fields only: `url` (http(s), at most 2,048 characters), `title` (200 characters), `source`, `published` (UTC), `matched_keywords`, `score`, `what_happened` (the validated text cut to 60 words, or null when not extracted). Never full text; control characters stripped; one ASCII-escaped JSON object per line; at most 50 records and 1 MB a file. A test walks the file.
+- [x] Writes are atomic (temp file plus rename inside `flags/`), a symlink at the target is refused, a same-day re-run keeps the earlier records and adds none twice, and the database is updated only after the file is in place. Any error is logged and the brief goes on. `last_run.json` gains `flags: {files, matched, written}`.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/flags.py` | Create | Flag files, selection, records, atomic write |
+| `src/processors/interest.py` | Modify | Skip `action = "flag"` files when scoring |
+| `src/publishers/html.py` | Modify | Labels shown when only flag files are labelled |
+| `src/db.py` | Modify | `flagged_urls` table and helpers |
+| `src/config.py` | Modify | `MORNING_BRIEF_LINK_DIR`, `FLAGS_PER_RUN` |
+| `src/main.py` | Modify | Load flag files, run flags after extraction, status |
+| `docker-compose.link.yml` | Create | The two mounts |
+| `scripts/run-pipeline.sh` | Modify | Add the link override when set up |
+| `tests/test_radar_flags.py`, `tests/test_run_pipeline.py` | Create / Modify | The criteria above |
 
 ### Key Decisions
 
 - Flag records come from web articles and are read by an agent with privileges downstream, so they are treated as untrusted data: fixed fields, capped lengths, no full text.
-- The interests file with `action = "flag"` lives outside the repo; the committed example stays generic.
+- Flag files live outside the repo; the committed docs stay generic.
+- Flags are a separate keyword net: a flag file may hold dozens of terms, so it must never shift what the brief selects, gates, orders or sends to a model.
 
 ## Feature: signal-direction
 

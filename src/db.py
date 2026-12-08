@@ -7,7 +7,7 @@ import logging
 import re
 import sqlite3
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -207,6 +207,13 @@ CREATE TABLE IF NOT EXISTS stack_releases (
     last_shown TEXT,
     shown_on TEXT,
     prev_shown TEXT
+);
+
+-- Flags for a downstream triage tool (src/processors/flags.py): each URL written to a flag
+-- file and when (ISO-8601 UTC). A URL flagged in the last 30 days is not flagged again.
+CREATE TABLE IF NOT EXISTS flagged_urls (
+    url TEXT PRIMARY KEY,
+    flagged_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
@@ -740,6 +747,44 @@ class Database:
                     kind = None
                 out[row["article_id"]] = kind if isinstance(kind, str) else None
         return out
+
+    def get_extraction_what_happened(self, article_ids: list[int]) -> dict[int, str]:
+        """The validated ``what_happened`` per article id; articles without one are absent."""
+        out: dict[int, str] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    text = json.loads(row["json"]).get("what_happened")
+                except (json.JSONDecodeError, AttributeError):
+                    text = None
+                if isinstance(text, str) and text.strip():
+                    out[row["article_id"]] = text
+        return out
+
+    def flagged_urls_since(self, since: datetime) -> set[str]:
+        """URLs written to a flag file at or after *since* (aware datetime)."""
+        rows = self.conn.execute(
+            "SELECT url FROM flagged_urls WHERE flagged_at >= ?",
+            (since.astimezone(timezone.utc).isoformat(),),
+        ).fetchall()
+        return {row["url"] for row in rows}
+
+    def record_flagged(self, urls: list[str], now: datetime, keep_days: int = 30) -> None:
+        """Record *urls* as flagged at *now* (an earlier record is kept) and prune old rows."""
+        cutoff = (now - timedelta(days=keep_days)).astimezone(timezone.utc).isoformat()
+        self.conn.execute("DELETE FROM flagged_urls WHERE flagged_at < ?", (cutoff,))
+        stamp = now.astimezone(timezone.utc).isoformat()
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO flagged_urls (url, flagged_at) VALUES (?, ?)",
+            [(url, stamp) for url in urls],
+        )
+        self.conn.commit()
 
     def get_extraction_attribution(self, article_ids: list[int]) -> dict[int, dict[str, list]]:
         """Stored ``people`` and ``claims`` per article id (empty lists when missing or old)."""

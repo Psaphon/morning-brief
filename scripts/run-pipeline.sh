@@ -9,7 +9,9 @@
 # Either way the container keeps cap_drop ALL (see docker-compose.yml).
 #
 # When the host has $CREDENTIALS_DIRECTORY/anthropic_api_key, docker-compose.credentials.yml is
-# added so the container can read it (read-only, at /run/credentials). Otherwise nothing changes.
+# added so the container can read it (read-only, at /run/credentials). When MORNING_BRIEF_LINK_DIR
+# is set and holds both interests/ and flags/, docker-compose.link.yml is added so the brief can
+# read flag files and write flags for a downstream triage tool. Otherwise nothing changes.
 #
 # Exit code is the pipeline container's exit code.
 
@@ -25,9 +27,18 @@ fi
 
 export MB_UID="${uid}" MB_GID="${gid}"
 # The claude section writer's key (systemd LoadCredential=): mount it only when it exists.
-compose_files=()
+overrides=()
 if [[ -n "${CREDENTIALS_DIRECTORY:-}" && -f "${CREDENTIALS_DIRECTORY}/anthropic_api_key" ]]; then
-    compose_files=(-f docker-compose.yml -f docker-compose.credentials.yml)
+    overrides+=(-f docker-compose.credentials.yml)
+fi
+# The directory shared with a downstream triage tool: mount it only when it is set up.
+link_dir="${MORNING_BRIEF_LINK_DIR:-}"
+if [[ -n "${link_dir}" && -d "${link_dir}/interests" && -d "${link_dir}/flags" ]]; then
+    overrides+=(-f docker-compose.link.yml)
+fi
+compose_files=()
+if [[ ${#overrides[@]} -gt 0 ]]; then
+    compose_files=(-f docker-compose.yml "${overrides[@]}")
 fi
 
 docker compose ${compose_files[@]+"${compose_files[@]}"} up --build --abort-on-container-exit --exit-code-from morning-brief

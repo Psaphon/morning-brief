@@ -1,0 +1,12 @@
+# Override: share one host directory with a downstream triage tool (radar-flags).
+#
+# scripts/run-pipeline.sh adds this file only when the host sets MORNING_BRIEF_LINK_DIR
+# and both "$MORNING_BRIEF_LINK_DIR/interests" and "$MORNING_BRIEF_LINK_DIR/flags" exist.
+# Only those two subdirectories are mounted: flag files in, flag records out.
+services:
+  morning-brief:
+    volumes:
+      - ${MORNING_BRIEF_LINK_DIR}/interests:/app/link/interests:ro
+      - ${MORNING_BRIEF_LINK_DIR}/flags:/app/link/flags
+    environment:
+      - MORNING_BRIEF_LINK_DIR=/app/link

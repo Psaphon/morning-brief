@@ -30,6 +30,7 @@ from .processors.dates_ahead import DatesAheadRun, update_and_load
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
+from .processors.flags import FlagRun, load_flag_files, run_flags, with_flag_labels
 from .processors.freshness import exclude_teasers, is_fresh, is_stale, lacks_event_date
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
@@ -515,6 +516,10 @@ async def run_pipeline() -> None:
         story_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         story_run = StoryRun()
         story_matcher = _load_story_matcher(config, db, story_day)
+        # Flag files (processors/flags.py): labels on the page and flags for a downstream
+        # tool. They never change interest scores, selection or what the models see.
+        flag_files = load_flag_files(config.link_dir)
+        flag_run = FlagRun()
         try:
             unsummarized_all = db.get_unsummarized_articles()
             candidates = filter_lane(unsummarized_all, "reader", lanes)
@@ -525,7 +530,7 @@ async def run_pipeline() -> None:
             ]
             # Dedupe before selecting so duplicates never use an LLM call and the
             # freed slot is refilled from the category's next article.
-            interests = load_interests()
+            interests = with_flag_labels(load_interests(), flag_files)
             candidates = filter_by_feed_minimum(candidates, interests)
             duplicates = find_duplicates(candidates, config.dedupe_window_hours)
             db.mark_duplicates(duplicates)
@@ -626,6 +631,7 @@ async def run_pipeline() -> None:
         finally:
             timer.lap("summarize")
             _emit_signals(config, db, todays, lanes, ticker_map, timer)
+            run_flags(config, db, lanes, flag_files, flag_run)  # never raises
 
         # Generate daily briefing (after summarization, before publish).
         # SUMMARY_WRITER=local (default) is the single local briefing; claude writes
@@ -771,6 +777,7 @@ async def run_pipeline() -> None:
             art=art_run.metadata(),
             dates_ahead=dates_run.metadata(),
             releases=stack_run.metadata(),
+            flags=flag_run.metadata(),
             **writer_status,
         )
 

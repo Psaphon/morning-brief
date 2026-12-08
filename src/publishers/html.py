@@ -523,7 +523,7 @@ def render_dashboard(
         else []
     )
     labels_by_id: dict[Any, list[str]] = {}
-    if interests and interests.labelled:
+    if interests is not None and interests.labelled:  # flag files label with no keywords
         labels_by_id = {a.get("id"): interest_labels(a, interests) for a in articles}
     collapsed = _collapse_duplicates(articles)
     if labels_by_id:
