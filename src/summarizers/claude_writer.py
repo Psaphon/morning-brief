@@ -22,10 +22,12 @@ import httpx
 
 from ..config import WriterConfig
 from ..processors.freshness import relative_when, when_grounding
+from ..processors.interest import Interests
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
 from ..validators.rules import check_chunk_filler
 from ..validators.tone import check_chunk_tone
+from .budget import fit_articles
 from .local import _briefing_text
 
 logger = logging.getLogger(__name__)
@@ -180,6 +182,34 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
         "system": SYSTEM_PROMPT.format(min_words=config.min_words, max_words=config.max_words),
         "messages": [{"role": "user", "content": "\n".join(lines).rstrip()}],
     }
+
+
+def request_text(body: dict) -> str:
+    """Everything a Messages API *body* sends the model: system text plus user content."""
+    return "\n".join([body.get("system", ""), *(m["content"] for m in body["messages"])])
+
+
+def fit_section(
+    config: WriterConfig,
+    section: str,
+    articles: list[dict],
+    *,
+    chars_per_token: int,
+    interests: Interests | None = None,
+    budget: int | None = None,
+) -> list[dict]:
+    """The articles of *section* that fit one ``build_request`` within the token budget.
+
+    *budget* defaults to ``WRITER_MAX_INPUT_TOKENS``; see :func:`budget.fit_articles`.
+    """
+    return fit_articles(
+        articles,
+        lambda arts: request_text(build_request(config, section, arts)),
+        budget=config.max_input_tokens if budget is None else budget,
+        chars_per_token=chars_per_token,
+        interests=interests,
+        label=f"Section {section!r}",
+    )
 
 
 def article_lines(articles: list[dict]) -> list[str]:

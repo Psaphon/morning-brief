@@ -16,10 +16,12 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader
 
 from ..processors.interest import Interests, interest_labels
+from ..processors.lanes import section_titles as load_section_titles
 
 logger = logging.getLogger(__name__)
 
@@ -82,14 +84,64 @@ def _script_json(obj: Any) -> str:
 
 def _http_url(value: Any) -> str:
     """The URL if it is http(s), else "" (no javascript:, data: or other schemes)."""
-    from urllib.parse import urlsplit
-
     url = str(value or "").strip()
     return url if urlsplit(url).scheme.lower() in ("http", "https") else ""
 
 
+def duplicate_groups(articles: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Article id (as a string) -> the other articles linked to it by ``duplicate_of``.
+
+    Chains are followed both ways (a duplicate of a duplicate, two duplicates of one
+    article), among *articles* only. Articles with no duplicates are absent.
+    """
+    by_id = {a["id"]: a for a in articles if a.get("id") is not None}
+    parent: dict[Any, Any] = {i: i for i in by_id}
+
+    def find(i: Any) -> Any:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in by_id.items():
+        dup_of = a.get("duplicate_of")
+        if dup_of in by_id:
+            parent[find(i)] = find(dup_of)
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for i, a in by_id.items():
+        groups.setdefault(find(i), []).append(a)
+    return {
+        str(i): [a for a in groups[find(i)] if a["id"] != i]
+        for i in by_id
+        if len(groups[find(i)]) > 1
+    }
+
+
+def _also_covered(
+    source: dict[str, Any], duplicates: list[dict[str, Any]], cited: set[str]
+) -> list[dict[str, str]]:
+    """``[{source, url}]`` links for a cited source's duplicates.
+
+    Skips a duplicate with the source's own URL, one cited in the same list, one whose
+    URL is not http(s), and repeats of a URL.
+    """
+    seen = {source.get("url") or ""}
+    links: list[dict[str, str]] = []
+    for dup in duplicates:
+        url = _http_url(dup.get("url"))
+        if not url or url in seen or str(dup.get("id")) in cited:
+            continue
+        seen.add(url)
+        name = str(dup.get("source") or urlsplit(url).hostname or url)
+        links.append({"source": name, "url": url})
+    return links
+
+
 def build_cited_sections(
-    segments: list[dict[str, Any]] | None, articles_by_id: dict[str, dict[str, Any]]
+    segments: list[dict[str, Any]] | None,
+    articles_by_id: dict[str, dict[str, Any]],
+    titles: dict[str, str] | None = None,
+    duplicates: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Turn segments carrying ``cited_text`` into render-ready sections.
 
@@ -102,7 +154,15 @@ def build_cited_sections(
     ``background``; its own ``sources`` (copies kept by the story store) resolve ids
     that are no longer among the page's articles. All of it is plain text: the page
     sets it with ``textContent``.
+
+    *titles* (section name -> title) add ``heading`` to a section whose ``topic`` has a
+    title, and ``category_heading`` to a story whose section has one; ``topic`` and
+    ``category`` keep the name. *duplicates* (see :func:`duplicate_groups`) add ``also``
+    (``[{source, url}]``) to a cited source that has duplicates not cited in the same
+    list. Without either, the output is unchanged.
     """
+    titles = titles or {}
+    duplicates = duplicates or {}
     sections: list[dict[str, Any]] = []
     for index, seg in enumerate(segments or []):
         cited_text = seg.get("cited_text")
@@ -161,6 +221,11 @@ def build_cited_sections(
                 if "text" in part:
                     part["text"] = part["text"].replace("[[", "").replace("]]", "")
             paragraphs.append(parts)
+        cited = {str(src["id"]) for src in sources}
+        for src in sources:
+            also = _also_covered(src, duplicates.get(str(src["id"]), []), cited)
+            if also:
+                src["also"] = also
         section: dict[str, Any] = {
             "index": index,
             "topic": seg.get("topic", ""),
@@ -177,6 +242,10 @@ def build_cited_sections(
                 day=day if isinstance(day, int) and day > 0 else None,
                 background=str(seg.get("background") or ""),
             )
+            if section["category"] in titles:
+                section["category_heading"] = titles[section["category"]]
+        elif section["topic"] in titles:
+            section["heading"] = titles[section["topic"]]
         sections.append(section)
     return sections
 
@@ -268,6 +337,14 @@ def _collapse_duplicates(articles: list[dict[str, Any]]) -> list[dict[str, Any]]
     return visible
 
 
+def _segment_json(seg: dict[str, Any], titles: dict[str, str]) -> dict[str, Any]:
+    """A segment for the page without ``cited_text``; ``heading`` when its topic has a title."""
+    out = {k: v for k, v in seg.items() if k != "cited_text"}
+    if seg.get("kind") != "story" and seg.get("topic") in titles:
+        out["heading"] = titles[seg["topic"]]
+    return out
+
+
 def render_dashboard(
     articles: list[dict[str, Any]],
     market_data: list[dict[str, Any]],
@@ -283,6 +360,7 @@ def render_dashboard(
     contact_email: str = "",
     reading: list[dict[str, Any]] | None = None,
     show_headlines: bool = True,
+    section_titles: dict[str, str] | None = None,
 ) -> str:
     """Render the HTML dashboard.
 
@@ -308,7 +386,11 @@ def render_dashboard(
         show_headlines: List teaser-only articles (title, source, link; no text) under
             "Also in the headlines" at the end of their section. False leaves them out.
             Either way they are never cited and carry no generated text.
+        section_titles: Section name -> reader title (``config/sections.toml``). Applied
+            only here, to headings: segments and articles keep the name. None loads
+            them from the section file.
     """
+    titles = load_section_titles() if section_titles is None else section_titles
     env = Environment(
         loader=FileSystemLoader(str(template_dir)),
         autoescape=True,
@@ -317,6 +399,7 @@ def render_dashboard(
     template = env.get_template("dashboard.html")
 
     now = datetime.now(timezone.utc)
+    duplicates = duplicate_groups(articles)
     teasers = [a for a in articles if a.get("teaser_only")]
     articles = [a for a in articles if not a.get("teaser_only")]
     headline_items = (
@@ -373,7 +456,7 @@ def render_dashboard(
     if hmac_key and brief_id:
         dashboard_token = compute_brief_token(hmac_key, brief_id)
 
-    cited_sections = build_cited_sections(briefing_segments, articles_by_id)
+    cited_sections = build_cited_sections(briefing_segments, articles_by_id, titles, duplicates)
     # The header counts the sections the page renders: the brief's, else the categories.
     # Story blocks sit inside their section and are not counted as sections.
     written = [s for s in cited_sections if s.get("kind") != "story"]
@@ -391,8 +474,9 @@ def render_dashboard(
         briefing=briefing,
         # cited_text (with its [[id]] markers) is rendered from cited_sections_json.
         briefing_segments_json=_script_json(
-            [{k: v for k, v in seg.items() if k != "cited_text"} for seg in briefing_segments or []]
+            [_segment_json(seg, titles) for seg in briefing_segments or []]
         ),
+        section_titles=titles,
         articles_by_id_json=_script_json(articles_by_id),
         cited_sections_json=_script_json(cited_sections),
         dashboard_token=dashboard_token,

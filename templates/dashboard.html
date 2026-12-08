@@ -214,6 +214,7 @@
         .cited-sources li { margin-bottom: 0.5rem; }
         .cited-sources .src-name { color: var(--muted); font-size: 0.8rem; }
         .cited-sources .src-what { margin-top: 0.15rem; }
+        .cited-sources .src-also { margin-top: 0.15rem; color: var(--muted); font-size: 0.8rem; }
         /* Story threads: a block at the top of its section */
         .story-block { border-left: 3px solid var(--accent); padding: 0.25rem 0 0.25rem 0.75rem; margin: 0.75rem 0; }
         .story-head { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; padding: 0.25rem 0; }
@@ -424,7 +425,7 @@
 
     {% for category, articles in categories.items() %}
     <div class="section">
-        <h2>{{ category }}</h2>
+        <h2>{{ section_titles.get(category, category) }}</h2>
         {% for article in articles if not article.teaser_only %}
         <div class="article">
             <div class="source">{{ article.source }}</div>
@@ -437,7 +438,7 @@
             {% endif %}
             {% if article.also_covered_by %}
             <div class="also-covered">Also covered by:
-                {% for u in article.also_covered_by %}<a href="{{ u }}">{{ u }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+                {% for u in article.also_covered_by if u | http_url %}<a href="{{ u | http_url }}">{{ u }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
             </div>
             {% endif %}
         </div>
@@ -779,7 +780,7 @@
 
             var topicSpan = document.createElement('span');
             topicSpan.className = 'segment-topic';
-            topicSpan.textContent = seg.topic;
+            topicSpan.textContent = seg.heading || seg.topic;
 
             var chevron = document.createElement('span');
             chevron.className = 'segment-chevron';
@@ -877,7 +878,7 @@
             var wrapper = document.createElement('div');
             wrapper.className = 'segment segment-cited';
 
-            if (!skipTitle) { wrapper.appendChild(buildSectionHeading(sec.topic)); }
+            if (!skipTitle) { wrapper.appendChild(buildSectionHeading(sec.heading || sec.topic)); }
 
             if (sec.writer === 'local fallback') {
                 var note = document.createElement('div');
@@ -943,6 +944,23 @@
                         src.textContent = ' — ' + s.source;
                         li.appendChild(src);
                     }
+                    // Duplicate coverage: outlet names and http(s) links, set as text only.
+                    var also = (s.also || []).filter(function (d) { return safeHttpUrl(d.url); });
+                    if (also.length > 0) {
+                        var alsoEl = document.createElement('div');
+                        alsoEl.className = 'src-also';
+                        alsoEl.appendChild(document.createTextNode('Also covered by: '));
+                        also.forEach(function (d, i) {
+                            if (i > 0) { alsoEl.appendChild(document.createTextNode(', ')); }
+                            var link = document.createElement('a');
+                            link.textContent = d.source || d.url;
+                            link.href = safeHttpUrl(d.url);
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            alsoEl.appendChild(link);
+                        });
+                        li.appendChild(alsoEl);
+                    }
                     if (s.what_happened) {
                         var what = document.createElement('div');
                         what.className = 'src-what';
@@ -988,12 +1006,13 @@
 
             // Stories come before their section's segment; the section heading is shown
             // once, above its first story (also when every article went to stories).
+            // Headings show the section's title; names stay the key that is compared.
             var heading = null;
             segments.forEach(function (seg, i) {
                 var sec = citedByIndex[i];
                 if (sec && sec.kind === 'story') {
                     if (sec.category && sec.category !== heading) {
-                        container.appendChild(buildSectionHeading(sec.category));
+                        container.appendChild(buildSectionHeading(sec.category_heading || sec.category));
                         heading = sec.category;
                     }
                     container.appendChild(buildStoryEl(sec));

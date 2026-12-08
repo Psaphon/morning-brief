@@ -135,6 +135,7 @@ def test_sports_and_science_render_as_own_sections(tmp_path: Path):
     routed = route_articles(articles, {1: "sports", 2: "science-space", 3: "crypto"}, _sections())
     html = render_dashboard(routed, [], [], template_dir=ROOT / "templates")
     assert "<h2>Sports</h2>" in html
-    assert "<h2>Science / Space</h2>" in html
-    assert html.index("<h2>Crypto") < html.index("<h2>Science / Space</h2>")
-    assert html.index("<h2>Science / Space</h2>") < html.index("<h2>Sports</h2>")
+    # Headings show the section titles (section-polish); routing still uses the names.
+    assert "<h2>Science and Space</h2>" in html
+    assert html.index("<h2>Crypto") < html.index("<h2>Science and Space</h2>")
+    assert html.index("<h2>Science and Space</h2>") < html.index("<h2>Sports</h2>")

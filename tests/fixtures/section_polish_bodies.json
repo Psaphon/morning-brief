@@ -1,0 +1,249 @@
+{
+ "bakeoff": [
+  {
+   "model": "test-model:7b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 5650,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Section: Crypto / Web3 / ReFi\n\n[5] Tessel exchange lists new token\nSource: Outlet 5\nWhat happened: Orion Corp reported 500 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 5.\n- Crews loaded it at night.",
+   "stream": false,
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble.",
+   "think": false
+  },
+  {
+   "model": "test-model:7b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 5650,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Section: Software Dev / DevOps / AI / ML\n\n[6] Quillon release adds build cache\nSource: Outlet 6\nWhat happened: Orion Corp reported 600 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 6.\n- Crews loaded it at night.",
+   "stream": false,
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble.",
+   "think": false
+  },
+  {
+   "model": "test-model:7b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 5650,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Section: US Politics\n\n[4] Riverbank bill clears committee\nSource: Outlet 4\nWhat happened: Orion Corp reported 400 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 4.\n- Crews loaded it at night.",
+   "stream": false,
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble.",
+   "think": false
+  },
+  {
+   "model": "test-model:7b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 5650,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Section: World News\n\n[3] Coastal ferry route reopens\nSource: Outlet 3\nWhat happened: Orion Corp reported 300 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 3.\n- Crews loaded it at night.\n\n[2] Port Vela dockers vote on offer\nSource: Outlet 2\nWhat happened: Orion Corp reported 200 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 2.\n- Crews loaded it at night.\n\n[1] Harbor strike enters second week\nSource: Outlet 1\nWhat happened: Orion Corp reported 100 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 1.\n- Crews loaded it at night.",
+   "stream": false,
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble.",
+   "think": false
+  }
+ ],
+ "claude": [
+  {
+   "max_tokens": 5260,
+   "messages": [
+    {
+     "content": "Story: example-bay-bridge-harbor-strike\nBrief date: <TODAY>\nTitle: Example Bay bridge \u00b7 harbor strike\nDay: 1\n\nBackground so far:\n(none: this is a new story)\n\nToday's articles:\n\n[2] Port Vela dockers vote on offer\nSource: Outlet 2\nWhat happened: Orion Corp reported 200 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 2.\n- Crews loaded it at night.\n\n[1] Harbor strike enters second week\nSource: Outlet 1\nWhat happened: Orion Corp reported 100 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 1.\n- Crews loaded it at night.",
+     "role": "user"
+    }
+   ],
+   "model": "claude-sonnet-5-5",
+   "output_config": {
+    "effort": "low"
+   },
+   "system": "You write today's update for one ongoing news story in a daily briefing. You are given the story's title, its background so far, and today's numbered articles about it.\n\nReply with one JSON object and nothing else: {\"today\": \"...\", \"background\": \"...\", \"title\": \"...\"}\n\ntoday: what happened in this story according to today's articles.\n- Use only facts stated in today's articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article. Never name a person whose role the article does not give. Keep every quote and \"said\" statement attached to its speaker.\n- Do not repeat the background. 50 to 200 words of prose. No headings, no lists.\n\nbackground: the story so far, for a reader who has not followed it.\n- At most 120 words, plain prose, no citation markers.\n- Start from the background you are given and change it only to add what today's articles establish. Keep its facts unless today's articles contradict them.\n- Every fact must be stated in the given background or today's articles. Nothing else.\n\ntitle: a plain, neutral name for the whole story that will still fit next week, at most 8 words, sentence case, no verdict and no news of the day (for example \"Harbor strike at Port Vela\")."
+  },
+  {
+   "max_tokens": 5650,
+   "messages": [
+    {
+     "content": "Section: Crypto / Web3 / ReFi\nBrief date: <TODAY>\n\n[5] Tessel exchange lists new token\nSource: Outlet 5\nWhat happened: Orion Corp reported 500 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 5.\n- Crews loaded it at night.",
+     "role": "user"
+    }
+   ],
+   "model": "claude-sonnet-5-5",
+   "output_config": {
+    "effort": "low"
+   },
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble."
+  },
+  {
+   "max_tokens": 5650,
+   "messages": [
+    {
+     "content": "Section: Software Dev / DevOps / AI / ML\nBrief date: <TODAY>\n\n[6] Quillon release adds build cache\nSource: Outlet 6\nWhat happened: Orion Corp reported 600 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 6.\n- Crews loaded it at night.",
+     "role": "user"
+    }
+   ],
+   "model": "claude-sonnet-5-5",
+   "output_config": {
+    "effort": "low"
+   },
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble."
+  },
+  {
+   "max_tokens": 5650,
+   "messages": [
+    {
+     "content": "Section: US Politics\nBrief date: <TODAY>\n\n[4] Riverbank bill clears committee\nSource: Outlet 4\nWhat happened: Orion Corp reported 400 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 4.\n- Crews loaded it at night.",
+     "role": "user"
+    }
+   ],
+   "model": "claude-sonnet-5-5",
+   "output_config": {
+    "effort": "low"
+   },
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble."
+  },
+  {
+   "max_tokens": 5650,
+   "messages": [
+    {
+     "content": "Section: World News\nBrief date: <TODAY>\n\n[3] Coastal ferry route reopens\nSource: Outlet 3\nWhat happened: Orion Corp reported 300 widgets shipped to Lisbon.\nDetails:\n- The shipment left on day 3.\n- Crews loaded it at night.",
+     "role": "user"
+    }
+   ],
+   "model": "claude-sonnet-5-5",
+   "output_config": {
+    "effort": "low"
+   },
+   "system": "You write one section of a daily news briefing from the numbered articles you are given.\n\nRules:\n- Use only facts stated in the given articles. No outside knowledge, no evaluation, no speculation, no filler.\n- Every sentence or group of sentences drawn from sources must end with a citation marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker after the final punctuation.\n- Copy names, numbers and dates exactly as the articles state them.\n- Write tense from the brief date: past events in past tense; never \"today\" or \"tomorrow\" for an event on another date.\n- Report what happened in neutral terms, the same way whoever the subject is. Use the neutral wording of a statement when one is given. Loaded or evaluative words appear only inside a direct quote that names its speaker.\n- On the first mention of a person, give their role from the article (for example \"Maria Alvarez, the Senate minority leader\"). Never name a person whose role the article does not give: leave them out. Use \"People\" and \"Statements\" lines when an article has them.\n- Keep every quote and every \"said\" statement attached to its speaker, and never give a statement to the person it is about. A statement about someone else's term or actions names the speaker and the subject.\n- Write 250 to 450 words of prose paragraphs. No headings, no lists, no preamble."
+  }
+ ],
+ "ollama_claude_day": [
+  {
+   "format": {
+    "properties": {
+     "more_coming": {
+      "type": "boolean"
+     },
+     "same_event": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "same_event",
+     "more_coming"
+    ],
+    "type": "object"
+   },
+   "model": "gemma4:e4b",
+   "options": {
+    "num_ctx": 10240,
+    "num_predict": 64,
+    "seed": 42,
+    "temperature": 0
+   },
+   "prompt": "You check whether news articles belong to one developing story.\n\nArticle 1: Port Vela dockers vote on offer\nOrion Corp reported 200 widgets shipped to Lisbon.\n\nArticle 2: Harbor strike enters second week\nOrion Corp reported 100 widgets shipped to Lisbon.\n\n\nAnswer two questions.\n- same_event: do ALL of these articles report the same specific event, case, conflict, bill or dispute? Sharing a person, company, place or subject is not enough.\n- more_coming: is this a matter that is still unfolding, so that new developments in the coming days or weeks are likely (a trial, a war, a bill, an election, a change of leadership, an investigation)? Answer false for a one-off event that is over.\n\nReply as JSON: {\"same_event\": true or false, \"more_coming\": true or false}.",
+   "stream": false,
+   "think": false
+  },
+  {
+   "format": {
+    "properties": {
+     "segments": {
+      "items": {
+       "properties": {
+        "source_article_ids": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "text": {
+         "type": "string"
+        },
+        "topic": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "topic",
+        "text",
+        "source_article_ids"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "segments"
+    ],
+    "type": "object"
+   },
+   "model": "gemma4:e4b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 1500,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Here are today's article summaries, organized by topic:\n\n## Crypto / Web3 / ReFi\n  [5] Orion Corp reported 500 widgets shipped to Lisbon. The shipment left on day 5. Crews loaded it at night.\n\nUsing the summaries above, write a structured daily intelligence briefing.\n\nOutput ONLY a JSON object in this exact format (no other text before or after):\n{\"segments\": [\n  {\"topic\": \"Thematic section title\", \"text\": \"2-3 paragraph narrative for this theme.\", \"source_article_ids\": [1, 2, 3]},\n  ...\n]}\n\nRequirements:\n- 4-6 thematic segments total, grouping related stories across categories.\n- The first segment should cover the most significant developments (the lead).\n- The last segment should look ahead: what to watch for tomorrow.\n- Each segment text should be 2-3 paragraphs, professional analyst tone.\n- source_article_ids lists the bracketed article IDs that informed that segment.\n- Total text across all segments: 500-1000 words.\n- Do not editorialize or speculate. Stick to what the summaries say.\n- Write tense from the brief date: past events in past tense; never 'today' or 'tomorrow' for an event on another date.\n- On the first mention of a person, give their role as the summaries state it. If no role is given, leave the person out.\n- Keep quotes and said-statements attached to their speaker; never give a statement to the person it is about.\n- Output ONLY the JSON object. Do not include markdown fences or any other text.",
+   "stream": false,
+   "think": false
+  }
+ ],
+ "ollama_local_day": [
+  {
+   "format": {
+    "properties": {
+     "segments": {
+      "items": {
+       "properties": {
+        "source_article_ids": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "text": {
+         "type": "string"
+        },
+        "topic": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "topic",
+        "text",
+        "source_article_ids"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "segments"
+    ],
+    "type": "object"
+   },
+   "model": "gemma4:e4b",
+   "options": {
+    "num_ctx": 32768,
+    "num_predict": 1500,
+    "temperature": 0.5,
+    "top_p": 0.9
+   },
+   "prompt": "Here are today's article summaries, organized by topic:\n\n## Crypto / Web3 / ReFi\n  [5] Orion Corp reported 500 widgets shipped to Lisbon. The shipment left on day 5. Crews loaded it at night.\n\n## Software Dev / DevOps / AI / ML\n  [6] Orion Corp reported 600 widgets shipped to Lisbon. The shipment left on day 6. Crews loaded it at night.\n\n## US Politics\n  [4] Orion Corp reported 400 widgets shipped to Lisbon. The shipment left on day 4. Crews loaded it at night.\n\n## World News\n  [3] Orion Corp reported 300 widgets shipped to Lisbon. The shipment left on day 3. Crews loaded it at night.\n  [2] Orion Corp reported 200 widgets shipped to Lisbon. The shipment left on day 2. Crews loaded it at night.\n  [1] Orion Corp reported 100 widgets shipped to Lisbon. The shipment left on day 1. Crews loaded it at night.\n\nUsing the summaries above, write a structured daily intelligence briefing.\n\nOutput ONLY a JSON object in this exact format (no other text before or after):\n{\"segments\": [\n  {\"topic\": \"Thematic section title\", \"text\": \"2-3 paragraph narrative for this theme.\", \"source_article_ids\": [1, 2, 3]},\n  ...\n]}\n\nRequirements:\n- 4-6 thematic segments total, grouping related stories across categories.\n- The first segment should cover the most significant developments (the lead).\n- The last segment should look ahead: what to watch for tomorrow.\n- Each segment text should be 2-3 paragraphs, professional analyst tone.\n- source_article_ids lists the bracketed article IDs that informed that segment.\n- Total text across all segments: 500-1000 words.\n- Do not editorialize or speculate. Stick to what the summaries say.\n- Write tense from the brief date: past events in past tense; never 'today' or 'tomorrow' for an event on another date.\n- On the first mention of a person, give their role as the summaries state it. If no role is given, leave the person out.\n- Keep quotes and said-statements attached to their speaker; never give a statement to the person it is about.\n- Output ONLY the JSON object. Do not include markdown fences or any other text.",
+   "stream": false,
+   "think": false
+  }
+ ]
+}

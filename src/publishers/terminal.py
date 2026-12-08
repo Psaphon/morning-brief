@@ -10,9 +10,12 @@ import logging
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
+
+from ..processors.lanes import section_titles as load_section_titles
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +41,15 @@ def render_terminal(
     artworks: list[dict[str, Any]] | None = None,
     briefing: str | None = None,
     max_articles_per_category: int = 5,
+    section_titles: dict[str, str] | None = None,
 ) -> None:
-    """Render the briefing to the terminal using Rich."""
+    """Render the briefing to the terminal using Rich.
+
+    *section_titles* (section name -> reader title) title the category panels; None
+    loads them from ``config/sections.toml``. Articles keep the name as their category.
+    """
+    if section_titles is None:
+        section_titles = load_section_titles()
     console = Console()
     console.print()
 
@@ -131,7 +141,8 @@ def render_terminal(
             lines.append(f"  [dim]+ {remaining} more articles[/dim]")
 
         content = "\n".join(lines)
-        console.print(Panel(content, title=f"[bold]{category}[/bold]", border_style="blue"))
+        heading = escape(section_titles.get(category, category))
+        console.print(Panel(content, title=f"[bold]{heading}[/bold]", border_style="blue"))
         console.print()
 
     # Health checks

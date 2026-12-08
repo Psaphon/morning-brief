@@ -556,7 +556,13 @@ async def run_pipeline() -> None:
             config, reader_db, story_matcher, sections, story_day, story_run
         )
         briefing = await write_sections(
-            reader_db, config, validator, writer_run, stories=story_plan, story_run=story_run
+            reader_db,
+            config,
+            validator,
+            writer_run,
+            stories=story_plan,
+            story_run=story_run,
+            interests=interests,
         )
         if briefing:
             logger.info("Daily briefing ready (%d chars)", len(briefing))
@@ -582,6 +588,7 @@ async def run_pipeline() -> None:
         daily_art = db.get_todays_artwork()
 
         output_path = config.output_dir / "dashboard.html"
+        titles = sections.display_titles() if sections is not None else {}
         today_brief_id = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         render_dashboard(
             articles=all_articles,
@@ -597,6 +604,7 @@ async def run_pipeline() -> None:
             brief_id=today_brief_id,
             contact_email=config.contact_email,
             show_headlines=config.headlines_list,
+            section_titles=titles,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 
@@ -606,6 +614,7 @@ async def run_pipeline() -> None:
             health_checks=health,
             artworks=daily_art,
             briefing=briefing,
+            section_titles=titles,
         )
 
         # Stage 5: Deploy to gh-pages (if enabled)

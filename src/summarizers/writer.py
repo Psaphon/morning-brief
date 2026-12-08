@@ -16,6 +16,7 @@ import httpx
 
 from ..config import Config
 from ..http import make_client
+from ..processors.interest import Interests, order_by_interest
 from ..stories.store import StoryPlan, StoryRun
 from ..stories.writer import write_stories
 from ..validators.grounding import ValidatorRun
@@ -25,6 +26,7 @@ from .claude_writer import (
     WriterRun,
     check_section,
     cost_usd,
+    fit_section,
     load_api_key,
     prices_configured,
     request_section,
@@ -86,11 +88,17 @@ def _marked(ids: list[int]) -> str:
 
 
 async def _local_section(
-    config: Config, section: str, articles: list[dict], validator: ValidatorRun | None
+    config: Config,
+    section: str,
+    articles: list[dict],
+    validator: ValidatorRun | None,
+    interests: Interests | None = None,
 ) -> dict:
     """A section written locally; if Ollama gives nothing, a plain list of the articles."""
     known = {a["id"] for a in articles}
-    segments = await generate_section_local(config.ollama, section, articles, validator)
+    segments = await generate_section_local(
+        config.ollama, section, articles, validator, interests=interests
+    )
     if segments:
         text = "\n\n".join(s["text"] for s in segments)
         cited = "\n\n".join(
@@ -136,10 +144,17 @@ async def write_sections(
     run: WriterRun | None = None,
     stories: StoryPlan | None = None,
     story_run: StoryRun | None = None,
+    interests: Interests | None = None,
 ) -> str | None:
     """Write today's briefing and save it; returns the rendered text, or None.
 
     *run* collects the writer's counts and alerts for ``last_run.json``.
+
+    *interests* order the sections: by the highest interest score among each section's
+    articles (counting those that go to stories), ties and no keywords keeping today's
+    order, Reading staying in place. The segments are saved in that order, so every
+    renderer and a same-day reuse show the same order. Interests also decide which
+    articles leave a request that is over its token budget (``budget.py``).
 
     *stories* (claude writer only) are today's matched stories: each written story is a
     ``kind: "story"`` segment placed before its section's segment, and its articles leave
@@ -149,7 +164,7 @@ async def write_sections(
     """
     writer = config.writer
     if writer.mode != "claude":
-        return await generate_daily_briefing(db, config.ollama, validator)
+        return await generate_daily_briefing(db, config.ollama, validator, interests)
 
     run = run if run is not None else WriterRun()
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -164,13 +179,14 @@ async def write_sections(
             "SUMMARY_WRITER=claude needs WRITER_PRICE_IN_PER_MTOK and "
             "WRITER_PRICE_OUT_PER_MTOK; using the local writer"
         )
-        return await generate_daily_briefing(db, config.ollama, validator)
+        return await generate_daily_briefing(db, config.ollama, validator, interests)
     api_key = load_api_key()
     if api_key is None:
-        return await generate_daily_briefing(db, config.ollama, validator)
+        return await generate_daily_briefing(db, config.ollama, validator, interests)
 
     articles = with_details(db, db.get_todays_articles(), today)
-    sections = _group_by_section(articles)
+    # Page order is decided here, once: the saved segments keep it.
+    sections = order_by_interest(_group_by_section(articles), interests)
     if not sections:
         logger.info("No summaries available for daily briefing")
         return None
@@ -180,7 +196,7 @@ async def write_sections(
     story_run = story_run if story_run is not None else StoryRun()
     async with make_client() as client:
         story_segments, used = await _write_stories(
-            client, db, config, api_key, stories, sections, validator, run, story_run
+            client, db, config, api_key, stories, sections, validator, run, story_run, interests
         )
         for section, section_articles in sections.items():
             segments.extend(story_segments.get(section, []))
@@ -194,14 +210,25 @@ async def write_sections(
                 cap_reached = _cap_reached(db, config, run)
             if not cap_reached:
                 draft = await _claude_section(
-                    client, db, config, api_key, section, section_articles, validator, run, stats
+                    client,
+                    db,
+                    config,
+                    api_key,
+                    section,
+                    section_articles,
+                    validator,
+                    run,
+                    stats,
+                    interests,
                 )
             if draft is not None:
                 run.claude += 1
                 segments.append(_with_stats(_claude_segment(section, draft), stats))
             else:
                 run.fallback += 1
-                segments.append(await _local_section(config, section, section_articles, validator))
+                segments.append(
+                    await _local_section(config, section, section_articles, validator, interests)
+                )
 
     _fallback_alert(run)
     rendered = "\n\n".join(s["text"] for s in segments)
@@ -227,6 +254,7 @@ async def _write_stories(
     validator: ValidatorRun | None,
     run: WriterRun,
     story_run: StoryRun,
+    interests: Interests | None = None,
 ) -> tuple[dict[str, list[dict]], set[int]]:
     """Story segments by section and the article ids they used; never raises."""
     if plan is None or not plan.stories:
@@ -245,6 +273,7 @@ async def _write_stories(
             story_run,
             cap_reached=lambda: _cap_reached(db, config, run),
             record_usage=lambda tin, tout: _record_usage(db, config.writer, run, tin, tout),
+            interests=interests,
         )
     except Exception:
         logger.exception("Story writing failed; the brief is written without stories")
@@ -307,9 +336,21 @@ async def _claude_section(
     validator: ValidatorRun | None,
     run: WriterRun,
     stats: dict,
+    interests: Interests | None = None,
 ) -> SectionDraft | None:
-    """One Claude section. *stats* is filled with ``chunks`` and ``dropped`` (by reason)."""
+    """One Claude section. *stats* is filled with ``chunks`` and ``dropped`` (by reason).
+
+    Over the token budget, the articles left out are not sent and not validated against;
+    they stay in the caller's list (and the local fallback gets the full list).
+    """
     writer = config.writer
+    articles = fit_section(
+        writer,
+        section,
+        articles,
+        chars_per_token=config.ollama.chars_per_token,
+        interests=interests,
+    )
     try:
         reply = await request_section(client, writer, api_key, section, articles)
     except WriterError as e:
