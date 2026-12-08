@@ -208,6 +208,8 @@ class Config:
     headlines_list: bool = True
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
+    # QUALIFIER_CHECK: what a number used without its condition does (validators/qualifiers.py).
+    qualifier_check: str = "enforce"
     banned_overlay: Path | None = None
     reader_max_per_category: int = 15
     reader_max_total: int = 120
@@ -273,6 +275,15 @@ def _validator_mode() -> str:
     raw = os.environ.get("VALIDATOR_MODE", "enforce").strip().lower() or "enforce"
     if raw not in VALIDATOR_MODES:
         logger.warning("Unknown VALIDATOR_MODE %r; using 'enforce'", raw)
+        return "enforce"
+    return raw
+
+
+def _qualifier_check() -> str:
+    """QUALIFIER_CHECK: enforce (default), warn or off; anything else falls back to enforce."""
+    raw = os.environ.get("QUALIFIER_CHECK", "enforce").strip().lower() or "enforce"
+    if raw not in VALIDATOR_MODES:
+        logger.warning("Unknown QUALIFIER_CHECK %r; using 'enforce'", raw)
         return "enforce"
     return raw
 
@@ -351,6 +362,7 @@ def load_config() -> Config:
         not in ("0", "false", "no", "off"),
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
+        qualifier_check=_qualifier_check(),
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,
         reader_max_per_category=int(os.environ.get("READER_MAX_PER_CATEGORY", "15")),
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),

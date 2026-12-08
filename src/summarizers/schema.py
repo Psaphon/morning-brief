@@ -27,6 +27,11 @@ MAX_LIST_ITEMS = 10
 MAX_DETAILS = 4
 DETAIL_MAX_WORDS = 30
 
+# Qualified numbers: few items and short phrases, so the reply stays well inside
+# EXTRACT_NUM_PREDICT (a cut-off reply fails the article).
+MAX_QUALIFIED = 5
+QUALIFIER_MAX_WORDS = 8
+
 STATUSES = ("happened", "scheduled", "ongoing")
 
 # Story threads: at most this many topic keys, each at most TOPIC_KEY_MAX_WORDS words.
@@ -113,6 +118,17 @@ EXTRACTION_SCHEMA: dict = {
                 "required": ["text", "kind", "speaker", "subject", "tone", "neutral"],
             },
         },
+        # A figure and the article's own short phrase that changes what it means. Kept
+        # only when both occur in the article (validators/qualifiers.py).
+        "qualified_numbers": {
+            "type": "array",
+            "maxItems": MAX_QUALIFIED,
+            "items": {
+                "type": "object",
+                "properties": {"number": {"type": "string"}, "qualifier": {"type": "string"}},
+                "required": ["number", "qualifier"],
+            },
+        },
         "section": {"type": "string", "enum": list(SECTION_IDS)},
         "kind": {"type": "string", "enum": list(KINDS)},
         # Story threads: keys that name the story itself. Malformed values become [].
@@ -131,6 +147,7 @@ EXTRACTION_SCHEMA: dict = {
         # article (2026-12-08).
         "people",
         "claims",
+        "qualified_numbers",
         "section",
         "kind",
         "topic_keys",
@@ -307,7 +324,13 @@ def clean_topic_keys(value: Any) -> list[str]:
     return keys[:MAX_TOPIC_KEYS]
 
 
-def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = ()) -> dict:
+def parse_extraction(
+    raw: str,
+    max_words: int,
+    allowed_tickers: Iterable[str] = (),
+    *,
+    article_text: str | None = None,
+) -> dict:
     """Parse and validate a model reply; ``what_happened`` is trimmed to *max_words*.
 
     Each ``details`` item is trimmed to one sentence of at most ``DETAIL_MAX_WORDS``
@@ -327,11 +350,17 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
 
     ``topic_keys`` is cleaned by ``clean_topic_keys`` and never raises.
 
+    ``qualified_numbers`` (``{number, qualifier}``) keeps only items whose number and
+    qualifier both occur in *article_text* (``clean_qualified_numbers``); it is ``[]``
+    without *article_text* and never raises.
+
     Raises:
         ExtractionError: not valid JSON, not an object, a field is missing or of the
             wrong type, ``status`` is not an allowed value, or ``event_date`` is
             neither null nor a real ``YYYY-MM-DD`` date.
     """
+    from ..validators.qualifiers import clean_qualified_numbers  # imports this module
+
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as e:
@@ -389,4 +418,5 @@ def parse_extraction(raw: str, max_words: int, allowed_tickers: Iterable[str] = 
             data.get("ticker_sentiment"), frozenset(allowed_tickers)
         ),
         "topic_keys": clean_topic_keys(data.get("topic_keys")),
+        "qualified_numbers": clean_qualified_numbers(data.get("qualified_numbers"), article_text),
     }

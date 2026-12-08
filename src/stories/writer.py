@@ -64,6 +64,8 @@ no speculation, no filler.
 article, or [[id1,id2]] when it combines several. Use only the ids given. Put the marker \
 after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Keep a number's condition (its "Conditions" entry, such as "already paid" or "proposed") \
+with it in the same sentence, or leave the number out.
 - Write tense from the brief date: past events in past tense; never "today" or "tomorrow" \
 for an event on another date.
 - Report what happened in neutral terms, the same way whoever the subject is. Use the \

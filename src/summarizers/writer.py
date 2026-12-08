@@ -362,5 +362,6 @@ async def _claude_section(
     draft = check_section(reply.text, articles, writer, validator, run, section)
     # Counted before dropped chunks are removed, so Claude's pass rate is measurable.
     stats["chunks"] = len(split_cited_chunks(reply.text))
-    stats["dropped"] = {reason: run.dropped[reason] - before[reason] for reason in before}
+    # Reasons first counted in this section (qualifier, misattribution) are included too.
+    stats["dropped"] = {r: n - before.get(r, 0) for r, n in run.dropped.items()}
     return draft

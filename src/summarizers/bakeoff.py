@@ -320,3 +320,126 @@ def format_table(report: dict) -> str:
         )
 
     return "\n".join([title, line(header), *map(line, rows)])
+
+
+# --- qualifier capture ----------------------------------------------------------------
+
+QUALIFIER_FIXTURES = (
+    Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "v2" / "qualifiers"
+)
+
+
+def load_qualifier_fixtures(directory: Path = QUALIFIER_FIXTURES) -> list[dict]:
+    """The synthetic fixture articles (``*.json``, sorted), each with ``planted`` items."""
+    paths = sorted(Path(directory).glob("*.json"))
+    if not paths:
+        raise BakeoffError(f"No qualifier fixtures in {directory}")
+    return [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+
+
+def control_qualifiers(article: dict) -> list[dict]:
+    """The control arm: every number of the article, with its whole sentence as qualifier.
+
+    It echoes the source, so it captures nearly every planted qualifier; its precision
+    shows what that capture is worth.
+    """
+    from ..validators.grounding import split_sentences
+    from ..validators.qualifiers import numbers_in
+
+    return [
+        {"number": m.raw, "qualifier": sentence}
+        for sentence in split_sentences(article["text"])
+        for m in numbers_in(sentence)
+        if not m.skip
+    ]
+
+
+def _matches(returned: dict, planted: dict) -> bool:
+    """*returned* names *planted*'s number (with its unit) and contains its qualifier."""
+    from ..validators.qualifiers import occurs, parse_number, same_number
+
+    want, got = parse_number(planted["number"]), parse_number(str(returned.get("number", "")))
+    if want is None or got is None or not same_number(want, got):
+        return False
+    return occurs(planted["qualifier"], str(returned.get("qualifier", "")))
+
+
+def capture_score(returned: list[list[dict]], fixtures: list[dict]) -> dict:
+    """Capture and precision of one arm over the *fixtures*.
+
+    ``capture``: the share of articles whose planted qualifiers all came back.
+    ``precision``: the share of returned items that match a planted one (None if none).
+    """
+    captured = hits = total = 0
+    for items, article in zip(returned, fixtures, strict=True):
+        planted = article["planted"]
+        captured += all(any(_matches(r, p) for r in items) for p in planted)
+        hits += sum(any(_matches(r, p) for p in planted) for r in items)
+        total += len(items)
+    return {
+        "capture": captured / len(fixtures) if fixtures else None,
+        "precision": hits / total if total else None,
+        "returned": total,
+    }
+
+
+async def run_qualifier_bakeoff(
+    config: Config, model: str, directory: Path = QUALIFIER_FIXTURES
+) -> dict:
+    """Run the real extraction on the fixture articles and score it next to the control.
+
+    Raises ``BakeoffError`` when there are no fixtures or Ollama is unreachable.
+    """
+    from dataclasses import replace
+
+    from .local import check_ollama_available, summarize_single
+
+    fixtures = load_qualifier_fixtures(directory)
+    ollama = replace(config.ollama, model=model)
+    extracted: list[list[dict]] = []
+    failed = 0
+    async with make_client() as client:
+        if not await check_ollama_available(client, ollama):
+            raise BakeoffError(f"Ollama at {ollama.host} is not reachable or lacks {model}.")
+        for article in fixtures:
+            result = await summarize_single(
+                client,
+                ollama,
+                {
+                    "id": article["id"],
+                    "title": article["title"],
+                    "source": article.get("source", ""),
+                    "category": article.get("category", ""),
+                    "full_text": article["text"],
+                },
+            )
+            if not result.success or result.extraction is None:
+                failed += 1
+                extracted.append([])
+            else:
+                extracted.append(result.extraction.get("qualified_numbers") or [])
+    return {
+        "model": model,
+        "articles": len(fixtures),
+        "extraction": {**capture_score(extracted, fixtures), "failed": failed},
+        "control": capture_score([control_qualifiers(a) for a in fixtures], fixtures),
+    }
+
+
+def format_qualifier_table(report: dict) -> str:
+    """Capture and precision of the extraction arm next to the control arm."""
+    rows = [["arm", "capture", "precision", "returned"]]
+    for arm in ("extraction", "control"):
+        score = report[arm]
+        rows.append([arm, _pct(score["capture"]), _pct(score["precision"]), str(score["returned"])])
+    widths = [max(len(r[i]) for r in rows) for i in range(4)]
+    lines = [
+        f"Qualifier capture: {report['articles']} fixture articles, model {report['model']}",
+        *(
+            "  ".join(c.ljust(widths[0]) if i == 0 else c.rjust(widths[i]) for i, c in enumerate(r))
+            for r in rows
+        ),
+    ]
+    if report["extraction"].get("failed"):
+        lines.append(f"{report['extraction']['failed']} extraction(s) failed and count as empty.")
+    return "\n".join(lines)

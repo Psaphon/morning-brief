@@ -1,0 +1,31 @@
+# Qualifier families for the qualifier check (src/validators/qualifiers.py).
+#
+# A qualified number ("$14,400: already paid") belongs to the one family whose words its
+# qualifier uses most (ties: the first family below). A written sentence that uses the
+# number keeps the condition when it shares a content word with the qualifier, or uses
+# any word of that family. A qualifier in no family needs a shared content word.
+#
+# Words are matched after light stemming ("proposed" = "propose", "estimates" =
+# "estimate"). A phrase of several words is matched as written. An entry that starts
+# with "-" matches a hyphenated word that ends with it ("10-year").
+
+[families.proposed]
+words = [
+    "proposed", "planned", "would", "could", "plan", "propose", "seek", "request", "if",
+    "pending", "await", "until",
+]
+
+[families.estimated]
+words = [
+    "estimated", "about", "around", "nearly", "roughly", "estimate", "expect", "forecast",
+    "up to", "as much as",
+]
+
+[families.past_payment]
+words = ["already", "had paid", "previously"]
+
+[families.alleged]
+words = ["alleged", "accuse", "allege", "claim", "charge"]
+
+[families.rate]
+words = ["per", "a year", "annual", "monthly", "each", "over", "-year"]

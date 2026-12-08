@@ -1,0 +1,18 @@
+{
+  "id": 3,
+  "title": "Kestrel Transit plans new bus depot",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "Kestrel Transit has proposed a $48 million depot on the east side. The agency runs 412 buses on 37 routes. Ridership reached 9.6 million trips last year. The depot site covers 210 acres.",
+  "planted": [
+    {
+      "number": "$48 million",
+      "qualifier": "proposed"
+    }
+  ],
+  "plain": [
+    "412 buses",
+    "9.6 million trips",
+    "210 acres"
+  ]
+}

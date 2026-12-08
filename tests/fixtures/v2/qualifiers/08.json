@@ -1,0 +1,18 @@
+{
+  "id": 8,
+  "title": "Lindell hospital expansion pending",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "The Lindell General Hospital expansion, pending a state review, would add 220 beds. The hospital treated 48,000 patients last year. It has 3,100 staff. Its emergency room saw 71,000 visits.",
+  "planted": [
+    {
+      "number": "220 beds",
+      "qualifier": "pending a state review"
+    }
+  ],
+  "plain": [
+    "48,000 patients",
+    "3,100 staff",
+    "71,000 visits"
+  ]
+}

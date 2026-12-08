@@ -2126,38 +2126,46 @@ An article whose page didn't fetch, or came back as little more than its feed te
 
 **Branch:** `feature/qualifier-fidelity`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
 
-Numbers and dated facts keep their conditions (pending, already paid, estimated, proposed, if approved, per year) from extraction through to the written sentence.
+Numbers keep their conditions (pending, already paid, estimated, proposed, if approved, per year) from extraction through to the written sentence.
 
 ### Acceptance Criteria
 
-- [ ] **Extraction field:** each numeric or dated fact gains `qualifiers: [str]`, short phrases taken from the source. The extraction prompt says a qualifier that changes a fact's meaning must be kept.
-- [ ] **Writer rule:** the writer prompt says a number's qualifiers stay with it in the same sentence.
-- [ ] **Validator check:** a written sentence that contains a number matching a fact with non-empty `qualifiers`, but none of those qualifiers' content words, is dropped.
+- [x] **Extraction field:** `qualified_numbers`, at most 5 `{number, qualifier}` items after `claims` and before `section`: the number as written, and the article's own phrase (at most 8 words) that changes what it means. One prompt rule with one fictional example; `[]` when no number has one. Required of the model like every field but `ticker_sentiment`; `numbers` and `PARSE_REQUIRED` are unchanged.
+  - Parsing never fails on it: a malformed item is dropped, a malformed field becomes `[]`, and an item is kept only if its number and its qualifier both occur in the article text (case, whitespace and quote style ignored). Posts have none; stored extractions without the field load as `[]`.
+- [x] **Writer rule:** the Claude section, story and local briefing prompts say to keep a number's condition with it in the same sentence, or leave the number out. `article_lines` adds a "Conditions:" list ("- $14,400: already paid") and `_briefing_text` adds "Conditions: $14,400: already paid." for the local writer, so `grounding_text` covers both.
+- [x] **Validator check:** a sentence fails when it uses a qualified number (matched with its unit; plain years and unit-less numbers below 100 skipped) of an article it cites, shares no content word with the qualifier, and uses no word of the qualifier's family (`config/qualifier-families.toml`). It passes when the same number is given without the condition in another cited article or in the same article's `what_happened`.
   - Fixture: "reimbursed $14,400" with a qualifier "already paid" is dropped; "reimbursed the $14,400 she had already paid" is kept.
-  - A number whose fact has no qualifiers is unaffected.
-- [ ] **Measurement:** `summary-bakeoff` gains a qualifier-capture score: the share of ten synthetic fixture articles whose planted qualifiers survive extraction.
-  - It reports that score next to a **control arm** that passes source sentences through unchanged, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores").
-  - Running the bakeoff CLI on the fixtures prints both scores, exit 0.
+  - A number with no qualified entry is unaffected.
+  - Runs per chunk in `check_section` (sections and stories) and per sentence in `validate_briefing` (local briefing and section fallback). Reason `qualifier` in `WriterRun.dropped`, `last_run.json` and the "dropped a chunk" log line, with the number and the condition. `QUALIFIER_CHECK` = `enforce` (default), `warn` or `off`.
+- [x] **Measurement:** `morning-brief bakeoff --qualifiers [--model M]` runs the real extraction on the ten synthetic fixture articles and prints the qualifier-capture score (the share of articles whose planted qualifiers all survive extraction) and precision (the share of returned qualifiers that were planted).
+  - It reports both next to a **control arm** that returns each article's own sentences as its qualifiers, scored by the same function, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores"). Each fixture article also has at least 3 plain numbers with no condition.
+  - Running the bakeoff CLI on the fixtures prints both arms, exit 0.
 - [ ] [HUMAN] review one live edition for numbers that lost their conditions
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/processors/extractor.py`, `src/summarizers/schema.py` | Modify | `qualifiers` field |
-| `src/processors/extractor.py` (prompt) | Modify | keep meaning-changing qualifiers |
-| `src/summarizers/claude_writer.py`, `src/summarizers/local.py` (prompts) | Modify | qualifiers stay with their number |
+| `src/summarizers/schema.py` | Modify | `qualified_numbers` field, parse-time cleaning |
+| `src/summarizers/local.py` | Modify | extraction prompt rule; local briefing rule, "Conditions", local check |
+| `src/summarizers/claude_writer.py`, `src/stories/writer.py` | Modify | prompt rule, "Conditions" lines, chunk check and drop reason |
+| `src/summarizers/writer.py` | Modify | per-section drop stats include new reasons |
 | `src/validators/qualifiers.py` | Create | number/qualifier check |
-| `src/summarizers/bakeoff.py` | Modify | qualifier-capture score and control arm |
-| `tests/test_qualifiers.py` | Create | validator criteria |
+| `config/qualifier-families.toml` | Create | qualifier families |
+| `src/validators/grounding.py`, `src/config.py` | Modify | `QUALIFIER_CHECK` |
+| `src/db.py` | Modify | load stored `qualified_numbers` |
+| `src/summarizers/bakeoff.py`, `src/cli.py` | Modify | `bakeoff --qualifiers`: capture, precision, control arm |
+| `tests/test_qualifiers.py` | Create | the criteria |
 | `tests/fixtures/v2/qualifiers/` | Create | ten synthetic articles with planted qualifiers |
+| `tests/test_art.py`, `tests/fixtures/section_polish_bodies.json` | Modify | pinned prompt/schema hashes and request bodies, updated on purpose |
+| `README.md` | Modify | `QUALIFIER_CHECK`, `bakeoff --qualifiers` |
 
 ### Key Decisions
 
