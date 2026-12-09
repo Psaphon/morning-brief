@@ -1,0 +1,9 @@
+{#- One block of the page: a <details> whose <summary> holds the heading. -#}
+<section class="block block-{{ b.kind }}" id="{{ b.id }}">
+<details{% if b.open %} open{% endif %} data-name="{{ b.name }}">
+<summary><h2>{{ b.heading }}</h2></summary>
+<div class="block-body">
+{% include "partials/" ~ b.kind ~ ".html" %}
+</div>
+</details>
+</section>

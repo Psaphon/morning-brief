@@ -958,7 +958,7 @@ Replace the single briefing call with one small call per category. The model onl
 
 **Branch:** `feature/section-polish`
 **Depends on:** cited-summary-page
-**Status:** Ready (supervised)
+**Status:** Merged (#149)
 **Requires:** ai
 
 ### Goal
@@ -967,64 +967,92 @@ Carry the still-useful parts of the superseded `category-briefing` into the brie
 
 ### Acceptance Criteria
 
-- [ ] Section titles come from configured category display names (`config/section_names.toml`, category → title), with no LLM involved. A category without an entry keeps its raw name. Fixture: a raw category name renders as its configured title on the page.
-- [ ] Sections are ordered by their highest article interest score (ties keep today's order). With no interests file, the order is unchanged.
-- [ ] Token budget: the per-section local writer, the Claude writer and `bakeoff` estimate each request's tokens (`CHARS_PER_TOKEN`) before sending. Over the budget, the lowest-interest articles are dropped from that request, one WARNING names the section and the count, and no recorded request exceeds the budget (stub test with a tiny budget).
-- [ ] Each cited source in the "Sources (N)" list shows its duplicates (`duplicate_of`, from briefing-dedupe) as "also covered by" links.
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] Section titles: an optional `title` per section in `config/sections.toml` ("Crypto", "Tech and AI", "Art", "Science and Space"; the others have none), with no LLM involved. A section without one shows its name. `name` stays the key for routing, stories, `segment["topic"]`, stored briefings and the headline list; titles are applied only when rendering (page headings, including the heading above a section's stories, and terminal panels), so models still get the name and briefings stored before this feature render with titles too. An empty or non-string `title` is a config error.
+- [x] Sections are ordered by the highest `interest_score` among their articles, counting articles used by stories (ties, and everything with no keywords, keep today's order; Reading stays in place). The order is applied once in `write_sections` (and to the categories of the whole-brief local prompt), so the saved segments carry it to the page and terminal, and a same-day reuse keeps the stored order.
+- [x] Token budget: one helper (`src/summarizers/budget.py`) for every request that sends article text: Claude section, story, local section, whole-brief local and `bakeoff`. It estimates the whole request (system text, instructions and articles) with `CHARS_PER_TOKEN`. Budgets: `WRITER_MAX_INPUT_TOKENS` (default 12000) for Claude; `BRIEFING_NUM_CTX` minus the request's output allowance for local; the smaller of the two for `bakeoff`. Over budget, the lowest-interest articles leave that request (ties: last in today's order first), keeping at least one; a single article still too big has its details, then its summary, cut at a sentence end. One WARNING per request names it, its section and the count. Left-out articles stay in the headline list, validation uses only the articles sent, and an article left out of a story request returns to its section. With the defaults, the request bodies of a normal fixture day are byte-identical to develop's (golden recorded from develop). Stub tests with a tiny budget check the body each stub received for all five kinds.
+- [x] Each cited source in the "Sources (N)" list shows its duplicates (`duplicate_of`, chains followed) as "also covered by" links named by outlet, skipping a duplicate with the source's own URL or one cited in the same list. Links are http(s) only and set with `textContent`. Old stored briefings render as before. The headline list's existing "Also covered by" links are now http(s) only too.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `config/section_names.toml` | Create | Display names |
-| `src/summarizers/writer.py` | Modify | Titles, ordering, budget |
-| `src/summarizers/claude_writer.py`, `src/summarizers/local.py`, `src/summarizers/bakeoff.py` | Modify | Shared budget helper |
-| `src/publishers/html.py`, `templates/dashboard.html` | Modify | Also-covered links in sources |
-| `tests/test_section_polish.py` | Create | The criteria above |
+| `config/sections.toml` | Modify | Optional `title` per section |
+| `src/processors/lanes.py` | Modify | Parse and validate `title`; `section_titles()` for renderers |
+| `src/processors/interest.py` | Modify | `order_by_interest` (Reading pinned) |
+| `src/summarizers/budget.py` | Create | Shared token-budget helper |
+| `src/summarizers/writer.py` | Modify | Section order; budget for Claude sections; interests passed down |
+| `src/summarizers/claude_writer.py` | Modify | `request_text`, `fit_section` |
+| `src/stories/writer.py` | Modify | Budget for story requests; left-out articles return to the section |
+| `src/summarizers/local.py` | Modify | Budget for local section and whole-brief calls; whole-brief category order |
+| `src/summarizers/bakeoff.py`, `src/cli.py` | Modify | Budget (smaller of the two) and interests for `bakeoff` |
+| `src/config.py` | Modify | `WRITER_MAX_INPUT_TOKENS` |
+| `src/main.py` | Modify | Pass interests to the writer and titles to the renderers |
+| `src/publishers/html.py`, `src/publishers/terminal.py`, `templates/dashboard.html` | Modify | Titles in headings; also-covered links in sources |
+| `README.md` | Modify | Document `title` and `WRITER_MAX_INPUT_TOKENS` |
+| `tests/test_section_polish.py`, `tests/section_polish_day.py`, `tests/fixtures/section_polish_bodies.json` | Create | The criteria above; the fixture day and its develop golden |
+| `tests/test_topic_routing.py` | Modify | Expect the Science and Space title in the heading |
 
 ### Key Decisions
 
 - **Titles from config, not the model.** From `category-briefing`: model-written titles produced false framings.
+- **Titles only at render time.** The name stays the one key, so nothing stored or sent to a model changes, and old briefings get titles for free.
 - **Drop by interest, not by position.** The budget cuts what the operator cares about least.
+- **No email renderer yet.** `publishers/email.py` is still a stub; titles apply to it through `section_titles()` once it renders.
 
 ## Feature: dates-ahead
 
 **Branch:** `feature/dates-ahead`
 **Depends on:** cited-summary-page (was category-briefing, superseded)
-**Status:** Held (deps)
+**Status:** Merged (#152, #153)
 **Requires:** ai
 
 ### Goal
 
-Build a "Dates ahead" list in code from extracted scheduled events, replacing the model-written "upcoming" section.
+Build a "Dates ahead" list in code from confirmed event dates in the extractions, replacing the "look ahead" segment the local whole-brief prompt asked the model to write.
 
 ### Acceptance Criteria
 
-- [ ] Includes extractions with `status: scheduled` and an `event_date` from the run date (UTC) through `DATES_AHEAD_DAYS` (default 30) days later. Each entry renders as `Mon DD — title`, linked to its source, sorted by date.
-- [ ] Fixture: an event 5 days ahead is included. Past dates, dates beyond the window, and malformed dates are excluded (a malformed date logs a warning).
-- [ ] With no qualifying items, the section is hidden.
-- [ ] This feature makes no generate calls (the stub's call count is unchanged).
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] An extraction qualifies when its `event_date` is after the run date (UTC) and at most `DATES_AHEAD_DAYS` (default 30; 0 turns the feature off) days later, its `status` is `scheduled` or `ongoing` (an `ongoing` treaty expiry is included), its `kind` is `news` (missing counts as news), it is not a roundup, and its article is in a reader section (reader lane, not the Reading lane; section not `drop` and not Reading, `into` followed).
+- [x] The date must be confirmed in the article text (title and full text): "December 12", "Dec. 12", "12 December", "12/12" only with a year (US month/day order), or ISO. A year written with the date must match; a weekday alone does not count. Malformed dates are skipped with a warning.
+- [x] Entry text: the first `what_happened` or `details` sentence naming the date, from the extraction saved after the validator (dropped sentences excluded), or the title if it names the date; otherwise there is no entry. At most 30 words, cut at a word with "…".
+- [x] A `dates_ahead` table outside article retention (date, text, title, url, source, section, topic keys, other sources, first seen), created on connect so an existing database is upgraded in place. Rows whose date has passed are deleted. The same URL updates its row (a moved date moves it). The same event from two sources (same date, at least 2 shared `topic_keys`) is one entry, keeping the first and listing the other as a link. A same-day re-run changes nothing.
+- [x] Page and terminal show a compact "Dates ahead" list after the written sections, by date then first seen, at most `DATES_AHEAD_MAX` (10) entries, nearest first. Each is `Dec 12 — text`, linked to its source (http(s) only), everything escaped; the section is not shown. Hidden when empty.
+- [x] The local whole-brief prompt no longer asks for a last "look ahead" segment; `tests/fixtures/section_polish_bodies.json` was regenerated with `python -m tests.section_polish_day` and that line is the only difference.
+- [x] Never fatal: any exception logs and the page is built without the list. `last_run.json` gets `dates_ahead: {new, shown}`.
+- [x] This feature makes no generate calls (the stub's call count is the same with the feature on and off).
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/processors/dates_ahead.py` | Create | Filter and sort |
-| `src/config.py` | Modify | `DATES_AHEAD_DAYS` |
-| `templates/` | Modify | Dates-ahead block |
-| `tests/test_dates_ahead.py` | Create | The criteria above |
+| `src/processors/dates_ahead.py` | Create | Select, confirm the date in the text, entry text, store, load |
+| `src/db.py` | Modify | `dates_ahead` table |
+| `src/config.py` | Modify | `DATES_AHEAD_DAYS`, `DATES_AHEAD_MAX` |
+| `src/main.py` | Modify | Collect saved extractions with their article; build the list; `last_run.json` |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | Dates-ahead block |
+| `src/publishers/terminal.py` | Modify | Dates-ahead panel |
+| `src/summarizers/local.py` | Modify | Drop the "look ahead" requirement |
+| `tests/fixtures/section_polish_bodies.json` | Regenerate | The prompt line above |
+| `README.md` | Modify | The two settings |
+| `tests/test_dates_ahead.py` | Create | The criteria above, including a real pipeline run with the Ollama stub |
+
+### Key Decisions
+
+- **The text decides, not `status`.** On live extractions `status` and `event_date` were unreliable, so a date counts only when the article names it.
+- **US order for numeric dates.** "3/12/2026" is March 12; day-first numeric dates are not read, so they never confirm the wrong day.
+- **Its own table.** Articles are deleted after 2 days; the list keeps its own copy, like the story tables.
 
 ## Feature: stack-feeds
 
 **Branch:** `feature/stack-feeds`
 **Depends on:** signals-golden-test
-**Status:** Ready (supervised)
+**Status:** Merged (#154)
 **Requires:** both
 
 ### Goal
@@ -1033,52 +1061,88 @@ Fetch sources relevant to the tools this fleet runs, and show them in the brief,
 
 ### Acceptance Criteria
 
-- [ ] `docs/FEEDS.md` tables gain an optional `Signals` column (`yes`/`no`, default `yes` when the column or cell is absent). `parse_feeds_md` returns it, and existing tables parse unchanged.
-- [ ] Articles from `Signals = no` feeds are stored, summarized and shown, but excluded from the scorer's and `emit_signals`' input.
-- [ ] Golden test: a `Signals = no` fixture article that matches a ticker alias leaves the signals output byte-identical. The same article on a `Signals = yes` feed changes it (liveness check).
-- [ ] A new `FEEDS.md` section, "For the stack", becomes category `stack` with display name "For the stack". Its seed feeds all have `Signals = no`: GitHub release Atom feeds for ollama/ollama, anthropics/claude-code, tailscale/tailscale, binwiederhier/ntfy, astral-sh/ruff and comfyanonymous/ComfyUI; the Cloudflare blog; the Ollama blog; the Hacker News front page (with a high `min_interest` once `interest-filter` exists).
-- [ ] The signals golden test passes unchanged, apart from the new liveness fixture.
+- [x] Feed lanes replace the planned `Signals` column: the Cloudflare Blog (`https://blog.cloudflare.com/rss/`) and Ollama Blog (`https://ollama.com/blog/rss.xml`) are `docs/FEEDS.md` software feeds with `lanes = ["reader"]`, so they are shown but kept out of scoring and signals. No column and no section were added; Hacker News stays as it was.
+- [x] Old blog entries: an entry is "today's" when it is first stored, so a new feed's whole backlog would arrive as news. The two stack blogs set `max_age_days = 3` in `config/feed_lanes.toml`; other feeds are unchanged.
+- [x] `src/fetchers/releases.py` (no model calls) reads `[[repo]]` entries (`repo`, optional `name`, `major_minor_only`) from `config/stack-releases.toml` (`STACK_RELEASES_FILE`), seeded with ollama/ollama, anthropics/claude-code (`major_minor_only`), tailscale/tailscale, binwiederhier/ntfy, astral-sh/ruff and comfyanonymous/ComfyUI. `STACK_RELEASES_MAX` (8) caps the lines; 0 turns it off and nothing is fetched.
+- [x] Each `releases.atom` is fetched concurrently with the other feeds: 15 s and 2 MB per repo, https to github.com only, redirects followed only within github.com (a renamed repo works; another host is never contacted). Invalid XML, a status error, an oversized body or a timeout fails that repo alone.
+- [x] New means published after the repo's last shown release (table `stack_releases`) and at most 3 days old; a repo's first run shows only the last 24 hours. Several new releases are one line with the newest version and "+N more".
+- [x] Prerelease tags (`rc`, `beta`, `alpha`, `dev`, `pre`, `nightly`) are skipped; `v1.2.3`, `1.2.3` and `name-v1.2.3` all parse; `major_minor_only` skips patch releases unless they are security releases.
+- [x] Notes mentioning CVE-…, GHSA-…, "security fix(es)", "security release", "vulnerability" or "vulnerabilities" mark the line `security`: it sorts first and is never skipped or cut by the cap.
+- [x] One highlight per line: the first useful bullet or sentence (for security, the matching one), plain text of at most 20 words. Headings, "What's Changed", contributor lines, changelog pointers, bare links, version bumps, `<script>`/`<style>` and PR references are skipped. No highlight is fine.
+- [x] The state is saved only after the page and terminal output are built; a failed run saves nothing. A same-day re-run compares against the state from before today and shows the same list. Every fetched repo gets a row; failed repos are untouched; a line cut by the cap is not recorded as shown.
+- [x] A "For the stack" block after Dates ahead, on the page and the terminal: name, linked version, security mark, "+N more", highlight, age. Hidden when empty. Text is escaped (Rich markup too); links are http(s) only.
+- [x] Releases are never stored as articles, so signals, stories, Reading, Dates ahead and interest flags never see them. A pipeline run with releases leaves the signals golden output unchanged and makes no extra generate calls.
+- [x] Liveness check using lanes: a reader-only fixture article that matches a ticker alias leaves the signals output equal to the golden file; the same article in the signals lane changes it.
+- [x] The signals golden test passes unchanged.
+- [x] `last_run.json` gains `releases: {repos, failed, shown, security}`. README documents the settings.
 - [ ] [HUMAN] The PM verifies each feed URL on hub and confirms the first run fetches them.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `docs/FEEDS.md` | Modify | `Signals` column, "For the stack" section |
-| `src/fetchers/rss.py` | Modify | Parse `Signals` |
-| `src/main.py` | Modify | Keep `Signals = no` articles out of scoring and signals |
-| `tests/` | Modify | Parser, golden test, liveness fixture |
+| `src/fetchers/releases.py` | Create | Repo list, capped github.com-only fetch, tag rules, security mark, highlights, selection, state |
+| `config/stack-releases.toml` | Create | The six seed repos |
+| `src/db.py` | Modify | `stack_releases` table (created on old databases too) |
+| `src/config.py` | Modify | `STACK_RELEASES_FILE`, `STACK_RELEASES_MAX` |
+| `src/main.py` | Modify | Fetch with the feeds, build after Dates ahead, save state after the page is built, `last_run.json` |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | "For the stack" block |
+| `src/publishers/terminal.py` | Modify | "For the stack" panel |
+| `docs/FEEDS.md`, `config/feed_lanes.toml` | Modify | Cloudflare and Ollama blogs, reader lane only |
+| `README.md` | Modify | The settings |
+| `tests/test_stack_releases.py` | Create | Every rule above, the lanes liveness check and pipeline runs with the Ollama stub |
 
 ### Key Decisions
 
 - atrade boundary exception: this adds feeds, but the signals output must stay byte-identical for them; the golden test proves it.
+- **Releases are not articles.** Release notes are not news; the local model would cost GPU time for poor text, so lines are built in code and kept in their own table.
+- **Lanes, not a `Signals` column.** `lanes = ["reader"]` already keeps a feed out of scoring and signals.
+- **github.com only, redirects checked hop by hop.** The fetch never follows a redirect off github.com or to plain http.
 
 ## Feature: radar-flags
 
 **Branch:** `feature/radar-flags`
 **Depends on:** interest-filter, output-validator
-**Status:** Held (deps)
+**Status:** Merged (#155)
 **Requires:** ai
 
 ### Goal
 
-Write stack-relevant articles to a flag outbox that a downstream triage tool ingests. The local model only casts a cheap keyword net; judging happens downstream.
+Write stack-relevant articles as flags that a downstream triage tool ingests. The brief only casts a cheap keyword net, in code; judging happens downstream.
 
 ### Acceptance Criteria
 
-- [ ] An interests file may set `action = "flag"` and `min_score` (default 3). Articles scoring at or above it on a flag file are appended to `$MORNING_BRIEF_FLAG_OUTBOX/YYYY-MM-DD.jsonl`. With the env var unset, the feature is off and nothing is written.
-- [ ] Record fields only: `url`, `title`, `source`, `published` (UTC), `matched_keywords`, `score`, `what_happened` (only if it passed the validator, otherwise null). Never full text. Title capped at 200 characters, `what_happened` at 60 words, control characters stripped. A test walks the file.
-- [ ] At most `FLAGS_PER_RUN` (config, default 5) per run, highest score first. URLs flagged in the last 30 days are skipped (state file). Writes are atomic (temp file plus rename).
-- [ ] The signals golden test passes unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] The contract is one host directory, `MORNING_BRIEF_LINK_DIR`: `interests/*.toml` (flag files, read-only) and `flags/YYYY-MM-DD.jsonl` (flag records). `docker-compose.link.yml` mounts only those two at `/app/link`; `scripts/run-pipeline.sh` adds it only when the variable is set and both exist, alongside the credentials file when that applies. Otherwise the compose command is unchanged.
+- [x] A flag file sets `action = "flag"`, an optional `label`, `min_score` (default 3) and `[keywords]` (weights 1 to 5). Up to 20 files of 100 KB are read in name order; a link-directory file with another action or none is ignored with a warning; bad files and entries are skipped with a warning. An operator interests file with `action = "flag"` is a flag file only.
+- [x] Flag files add their label through the existing label path and never enter interest keywords or feed minimums: selection, the `min_interest` gate, section order and every model request body are identical with and without them (end-to-end test).
+- [x] Today's articles in the `reader` or `reading` lane, not duplicates, posts, promos or roundups, are scored per file; each counts once, under the file where it scores highest at or above `min_score`. At most `FLAGS_PER_RUN` (default 5; 0 turns it off) per run, highest score first, then newest, at most 2 per source. URLs flagged in the last 30 days are skipped (`flagged_urls` table, added to an existing database in place).
+- [x] Record fields only: `url` (http(s), at most 2,048 characters), `title` (200 characters), `source`, `published` (UTC), `matched_keywords`, `score`, `what_happened` (the validated text cut to 60 words, or null when not extracted). Never full text; control characters stripped; one ASCII-escaped JSON object per line; at most 50 records and 1 MB a file. A test walks the file.
+- [x] Writes are atomic (temp file plus rename inside `flags/`), a symlink at the target is refused, a same-day re-run keeps the earlier records and adds none twice, and the database is updated only after the file is in place. Any error is logged and the brief goes on. `last_run.json` gains `flags: {files, matched, written}`.
+- [x] The signals golden test passes unchanged.
+- [x] All tests pass
+- [x] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/flags.py` | Create | Flag files, selection, records, atomic write |
+| `src/processors/interest.py` | Modify | Skip `action = "flag"` files when scoring |
+| `src/publishers/html.py` | Modify | Labels shown when only flag files are labelled |
+| `src/db.py` | Modify | `flagged_urls` table and helpers |
+| `src/config.py` | Modify | `MORNING_BRIEF_LINK_DIR`, `FLAGS_PER_RUN` |
+| `src/main.py` | Modify | Load flag files, run flags after extraction, status |
+| `docker-compose.link.yml` | Create | The two mounts |
+| `scripts/run-pipeline.sh` | Modify | Add the link override when set up |
+| `tests/test_radar_flags.py`, `tests/test_run_pipeline.py` | Create / Modify | The criteria above |
 
 ### Key Decisions
 
 - Flag records come from web articles and are read by an agent with privileges downstream, so they are treated as untrusted data: fixed fields, capped lengths, no full text.
-- The interests file with `action = "flag"` lives outside the repo; the committed example stays generic.
+- Flag files live outside the repo; the committed docs stay generic.
+- Flags are a separate keyword net: a flag file may hold dozens of terms, so it must never shift what the brief selects, gates, orders or sends to a model.
 
 ## Feature: signal-direction
 
@@ -1878,7 +1942,7 @@ The politics and world sections report what happened in neutral terms. Evaluativ
 
 **Branch:** `feature/story-threads`
 **Depends on:** attribution-and-roles, freshness-gate, topic-routing
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
@@ -1887,17 +1951,17 @@ Multi-week stories become persistent threads. Each has a short, slowly updated b
 
 ### Acceptance Criteria
 
-- [ ] **Storage:** SQLite tables `stories` (slug, title, section, background, started, last_update, status active|dormant|closed, pinned) and `story_items` (story, article, date).
-- [ ] **Matching:** extraction adds `ongoing_hint` and `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
-- [ ] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and at least one has `ongoing_hint`, only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
-- [ ] **Updates:** each active story with items today gets one Claude call returning a cited `today` paragraph and an updated `background` of at most 120 words. Story calls per run are capped by config (default 5); a stub Claude client records the call count. Stories beyond the cap fall back to the normal section summary.
-- [ ] **No duplicates:** articles used in a story are removed from that section's summary input. The fixture page shows no fact twice.
-- [ ] **Lifecycle:** with a fake clock, a story with no items for `STORY_DORMANT_DAYS` (default 10) goes dormant, and one dormant for 60 days closes. `freshness-gate`'s hook now returns True for articles matched to active stories.
-- [ ] **CLI:** `stories list`, `stories close <slug>`, `stories pin <slug>` and `stories rename <slug> <title>` work against a temp database (exit codes checked).
-- [ ] **Render:** a story shows its title, a "Day N" badge (days since started), a collapsed "The story so far" with the background, and today's update with citations.
+- [x] **Storage:** SQLite tables `stories` (slug, title, section, background, started, last_update, status active|dormant|closed, pinned) and `story_items` (story, article, date).
+- [x] **Matching:** extraction adds `topic_keys` (3–6 keywords). Matching shortlists active stories by keyword overlap, then a local-model yes/no confirms the top candidate. Run on two synthetic days, day 2's matching article joins day 1's story.
+- [x] **New stories:** a story is created when at least 2 articles from at least 2 sources share topic keys and the local model says they report one event still unfolding (a per-article `ongoing_hint` was true for 48 of 56 live articles, so it was dropped), only in sections listed in config (default: world, us-politics, crypto). New stories per day are capped by config (default 2).
+- [x] **Updates:** each active story with items today gets one Claude call returning a cited `today` paragraph and an updated `background` of at most 120 words. Story calls per run are capped by config (default 5); a stub Claude client records the call count. Stories beyond the cap fall back to the normal section summary.
+- [x] **No duplicates:** articles used in a story are removed from that section's summary input. The fixture page shows no fact twice.
+- [x] **Lifecycle:** with a fake clock, a story with no items for `STORY_DORMANT_DAYS` (default 10) goes dormant, and one dormant for 60 days closes. `freshness-gate`'s hook now returns True for articles matched to active stories.
+- [x] **CLI:** `stories list`, `stories close <slug>`, `stories pin <slug>` and `stories rename <slug> <title>` work against a temp database (exit codes checked).
+- [x] **Render:** a story shows its title, a "Day N" badge (days since started), a collapsed "The story so far" with the background, and today's update with citations.
 - [ ] [HUMAN] after a week live, the operator confirms the threads track real ongoing stories
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
@@ -1950,48 +2014,91 @@ Blogs, essays, newsletters and Show-HN-style posts get a light-touch Reading sec
 
 **Branch:** `feature/economy-glance`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Merged (#156)
 **Requires:** both
 
 ### Goal
 
-Replace the DeFi TVL block with a short "Economy at a glance": a few indicators shown as direction and change, plus a 2–3 sentence plain-language read. No ticker board.
+Replace the DeFi TVL "Markets" block with a short "Economy at a glance": six indicators from
+public-domain U.S. government data fetched without a key (Treasury, Federal Reserve H.10, EIA, BLS),
+each shown as level, direction and change with a sparkline, plus 2–3 plain sentences built in code
+from fixed templates. No model call, no ticker board, no key.
 
 ### Acceptance Criteria
 
-- [ ] **Series:** fetched from the FRED API, listed in config. Defaults: daily S&P 500 (`SP500`), 10-year Treasury (`DGS10`), VIX (`VIXCLS`), WTI oil (`DCOILWTICO`), broad dollar index (`DTWEXBGS`) and Bitcoin (`CBBTCUSD`). Release-day series (`CPIAUCSL`, `UNRATE`, `GDP`) appear only on a day a new observation lands.
-- [ ] **Computation:** code computes 1-week and 1-month change and direction. Against fixture JSON served by a stub, the built section shows the correct percentages.
-- [ ] **Sparklines:** a 30-day inline SVG sparkline per indicator, generated at build.
-- [ ] **Plain-language read:** written by the local model from the computed directions only. The validator drops any sentence whose direction word contradicts the computed sign (tested).
-- [ ] **Redistribution:** the PM checks each default series' FRED notes. Restricted series are dropped, or shown as direction only with no values, as `config` marks them.
-- [ ] **Key handling:** the key is read via the same host-only path as the writer credential. A missing key or an unreachable FRED skips the section with a logged warning, exit 0.
-- [ ] **TVL removed:** the TVL block and its fetcher are removed
-- [ ] [HUMAN] FRED key placed in SECRETS; one live run shows the section
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] **Sources:** `src/economy/sources.py` has one async fetcher per source (Treasury daily yield
+  curve CSV, Fed H.10 broad dollar CSV, EIA gas/diesel RSS, BLS v2 JSON), each limited to 20 s and
+  2 MB, https and the same host after redirects (followed by hand, parsed host compared). Parsing is
+  strict and by column or series name; `ND`, `-` and empty cells are skipped. A failure, changed
+  format or a value outside the series' range in `config/economy.toml` drops that series for the
+  day with a warning. Early in January the previous year's Treasury file is fetched too.
+- [x] **Store:** `economy_observations (series, date, value, first_seen)`, created in place on an
+  existing database, kept 400 days; revisions update the value and keep `first_seen`. Gasoline
+  history builds up from it. A source that fails shows its stored value while it is no older than
+  10 days (daily), 14 (weekly) or 50 (monthly, counted from the month's end). BLS is requested at
+  most once per series a day (`meta` key `economy:bls_day:<series>`), so a same-day re-run uses
+  stored values. The CPI 12-month change is computed at fetch time (the reply holds three years)
+  and stored as `cpi_12m`.
+- [x] **Glance** (`src/economy/glance.py`, pure): 10-year and 2-year yields with 1-week and 1-month
+  change in percentage points; dollar and gasoline in percent (gasoline also shows the price),
+  against the observation nearest 7 and 30 days earlier within 4 days, else no figure. Inflation
+  and unemployment show level and previous month every day, marked "new" for 3 days after a new
+  month first arrives (not on a series' first load). Direction up/down/flat with a flat band per
+  series in config. Every indicator carries its date; one with no valid or fresh data is left out;
+  the block is hidden with fewer than 2.
+- [x] **Read:** 2 or 3 sentences from templates: a new release first, then the largest move
+  relative to its flat band; a quiet week says so. The only everyday meaning given is that a
+  higher (lower) Treasury yield tends to push mortgage rates up (down). No advice, forecasts or
+  causes. Every template agrees with its computed sign (tested for every series and direction).
+- [x] **Sparklines:** inline SVG, last 30 days (daily) or last 12 points (weekly, monthly), at least
+  5 points, no scripts, `role="img"` with an `aria-label` and `<title>`.
+- [x] **Render:** "Economy at a glance" where "Markets" was, on the page and terminal; direction by
+  arrow and word; a source line credits the U.S. Treasury, Federal Reserve, EIA and BLS.
+- [x] **Removed:** DeFi Llama TVL and chain fetcher, its rows and tests; the unused FRED and Finnhub
+  fetcher (`src/fetchers/financial.py`) and their keys. CoinGecko prices and Etherscan gas, when
+  present, show as a small "Crypto" list; old FRED/DeFi rows in `market_data` are never shown.
+- [x] `ECONOMY_ENABLED` (default true); `last_run.json` has `economy: {shown, failed}`; never fatal.
+- [x] The signals golden output is unchanged and no generate calls are added (tested end to end).
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/economy/fred.py` | Create | fetch and cache series |
-| `src/economy/glance.py` | Create | changes, directions, sparklines, read |
-| `config/economy.toml` | Create | series list and redistribution flags |
-| `src/fetchers/crypto.py` | Modify | remove `fetch_defi_llama_tvl` only; CoinGecko prices and gas stay |
-| `src/publishers/html.py` | Modify | drop the TVL block, add the glance strip |
-| `templates/dashboard.html` + `src/publishers/html.py` | Modify | glance strip |
+| `src/economy/sources.py` | Create | guarded HTTP, strict parsers, one fetcher per source, config loader |
+| `src/economy/glance.py` | Create | changes, directions, staleness, "new", sparklines, template read |
+| `src/economy/run.py` | Create | fetch, store and build; BLS once a day; `EconomyRun` metadata |
+| `config/economy.toml` | Create | series, plausible ranges, indicators, flat bands, staleness limits |
+| `src/db.py` | Modify | `economy_observations` table and helpers; crypto-only market rows |
+| `src/fetchers/crypto.py` | Modify | remove `fetch_defi_llama_tvl` |
+| `src/fetchers/financial.py` | Delete | FRED and Finnhub, unused |
+| `src/config.py` | Modify | `ECONOMY_ENABLED`; drop the FRED and Finnhub keys |
+| `src/main.py`, `src/cli.py` | Modify | run the block in Stage 1; pass it to the page and terminal |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | economy block and small Crypto list in place of Markets |
+| `src/publishers/terminal.py` | Modify | economy panel and Crypto table |
 | `tests/test_economy.py` | Create | criteria above |
+| `tests/test_crypto.py`, `tests/test_publishers.py`, `tests/test_signals_golden.py` | Modify | DeFi and market tests removed; golden harness stubs the economy step |
+| `tests/test_financial.py` | Delete | fetcher removed |
 
 ### Key Decisions
 
-- **One provider:** FRED alone, with one free key, rather than several market APIs.
-- **Direction first:** directions and percentages come before raw prices. That fits a shareable page and eases redistribution limits.
+- **Public-domain government sources, no key:** FRED's terms bar storing or archiving its content
+  and the page is committed to a public branch daily; its S&P 500, VIX and Bitcoin series need their
+  owners' permission. Treasury, the Fed, EIA and BLS publish public-domain data without a key.
+- **Templates, not a model:** the read is chosen from computed directions, so it cannot contradict
+  a sign, and the run adds no generate calls.
+- **Points for yields, percent for prices:** a yield's change in percent misleads.
+- **Derived 12-month CPI change stored at fetch time:** the 400-day retention is too short to keep
+  the year-earlier index month. A month whose year-earlier value BLS lacks (October 2025, `-`) has no
+  12-month figure.
+- **Direction first:** arrow and word, never colour alone.
 
 ## Feature: art-of-the-day
 
 **Branch:** `feature/art-of-the-day`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Merged (#150)
 **Requires:** both
 
 ### Goal
@@ -2000,35 +2107,42 @@ Replace art-news listings with one public-domain artwork chosen to resonate with
 
 ### Acceptance Criteria
 
-- [ ] **Theme call:** after the sections are written, one Claude call reads them and returns `theme` (a general human idea or feeling, at most 8 words), `why` (at most 40 words) and 3–5 `search_terms`. The prompt forbids themes about a named victim, a specific death or tragedy, or a political side. A stub-client test checks the prompt carries these rules.
-- [ ] **Museum search:** the Art Institute of Chicago API and The Met Collection API are searched (no keys). Only candidates flagged public domain with an image qualify; a non-public-domain fixture candidate is rejected.
-- [ ] **Hosting:** the chosen image is downloaded at build, resized and re-encoded under a size cap from config (default 1600 px long edge, 500 KB), and served with the page. No hotlinking.
-- [ ] **Note call:** a second Claude call, given the artwork's metadata, writes a 2–3 sentence note linking it to the theme. That makes at most 2 calls.
-- [ ] **Render:** the image, title, artist, date, museum credit with a link to the object page, the theme and the note.
-- [ ] **Fallback:** if a museum API fails or nothing qualifies, the section is omitted, exit 0
-- [ ] **Art news retired:** the art-news section is removed; its feeds follow the Open Questions default
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] **Theme call:** after the sections are written, one Claude call reads the day's written section and story texts (marked as data) and returns `theme` (a general human idea or feeling, at most 8 words), `why` (at most 40 words) and 3–5 `search_terms` (objects, scenes, gestures, weather). The prompt forbids themes about a named victim, a specific death or tragedy, or a political side. The reply is parsed strictly, and the theme is checked in code too: at most 8 words, no digits, no name of a person from today's extractions. A failing theme means no theme. A stub-client test checks the prompt carries these rules.
+- [x] **Museum search:** the Art Institute of Chicago API (text match required with an Elasticsearch `bool`/`must`, low scores dropped) and The Met Collection API (`/v1.1/search`, since `/v1/search` answers 410; each object's own `isPublicDomain` checked) are searched for each term, no keys. Only public-domain works with an image qualify; at most 8 candidates, from at least 2 terms when possible, no artist twice. At most 30 requests and 60 s a run. Works shown in the last 60 days are skipped (`artworks` gains `museum`, `object_id`, `shown_on` and `details`, upgraded in place). The same date and replies give the same candidates.
+- [x] **Hosting:** the chosen image is downloaded at build (https, the two museums' image hosts only, also after redirects, at most 15 MB; JPEG, PNG or WebP up to 50 megapixels), re-encoded as a metadata-free JPEG within `ART_MAX_EDGE` (1200 px) and `ART_MAX_KB` (200), lowering quality then size, and written as `data/output/art-<sha256[:12]>.jpg` (older ones removed). `scripts/deploy-dashboard.sh` copies only the art file the page references and removes other art files from the deploy tree. No hotlinking. On failure the next candidate is tried, at most 3.
+- [x] **Note call:** a second Claude call, given the theme and the candidates' metadata (id, title, artist, date, medium, tags), returns `{id, note}`: the id must be a candidate's, the note 2–3 sentences and at most 70 words, every number and name grounded in the metadata or the theme. A failed note is dropped and the picked work is shown with the theme. At most 2 calls a day, each after the spend-cap check, no retries; a same-day re-run reuses the stored work with no calls.
+- [x] **Render:** one art block replaces "Daily Art" on the page and in the terminal: the image (hosted file only, alt text, width and height, lazy loading), title, artist, date, museum credit linking to the https object page, the theme and the note, all escaped.
+- [x] **Fallback:** without Claude (local writer, no key, cap reached, no valid theme) a date-seeded public-domain Met work from the general and ceramics searches, with no theme or note. If a museum API fails or nothing qualifies, the block is omitted, exit 0. Any exception is logged and the page is built without art. `last_run.json` gets `art: {status, museum, calls, reason}` (`themed`, `plain`, `none`); three `none` runs in a row log one ERROR.
+- [x] **Art news retired:** section `art` gets `into = "reading"`: after extraction its articles join the Reading pool instead of forming a section. Art-category feeds move from the `reader` lane to `reading`, their `signals` lane unchanged. Art is not a section, a story or a headline group, and the extraction prompt and schema are byte-identical (tested).
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/art/theme.py` | Create | theme and note Claude calls |
-| `src/fetchers/art.py` | Modify | extend the existing date-seeded Met fetcher: theme search terms, AIC search, public-domain filter |
-| `src/art/image.py` | Create | download, resize, cap |
-| `templates/dashboard.html` + `src/publishers/html.py` | Modify | art block |
-| `tests/test_art.py` | Create | stub APIs and stub Claude |
+| `src/art/theme.py` | Create | theme and pick-and-note prompts, strict parsing, theme and note checks |
+| `src/art/daily.py` | Create | the day's flow: calls, cap, candidates, image, fallback, reuse, `none` streak |
+| `src/art/image.py` | Create | checked download, re-encode under the caps, `art-<hash>.jpg` |
+| `src/fetchers/art.py` | Modify | Met v1.1 and AIC searches, public-domain filter, candidates, request budget, plain pick |
+| `src/db.py` | Modify | `artworks` columns (in-place upgrade), art block storage, 60-day keys, meta helpers |
+| `src/config.py` | Modify | `ART_ENABLED`, `ART_MAX_EDGE`, `ART_MAX_KB` |
+| `src/main.py`, `src/cli.py` | Modify | art stage after the briefing, `last_run.json`; CLI renders routed articles and today's art |
+| `templates/dashboard.html` + `src/publishers/html.py`, `src/publishers/terminal.py` | Modify | art block |
+| `src/processors/lanes.py`, `config/sections.toml`, `config/feed_lanes.toml` | Modify | `into = "reading"`; art feeds to the `reading` lane |
+| `scripts/deploy-dashboard.sh` | Modify | publish only the referenced art file |
+| `requirements.txt` | Modify | Pillow (CI and the Dockerfile install from it) |
+| `tests/test_art.py` | Modify | stub museums and Claude, real Pillow and render, deploy against a local bare repo |
 
 ### Notes
 
-Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-party trackers, so they'd be link-only at most. Network use is outbound HTTPS to the two museum APIs, with no credentials.
+Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-party trackers, so they'd be link-only at most. Network use is outbound HTTPS to the two museum APIs and their image hosts, with no credentials.
 
 ## Feature: visual-v2
 
 **Branch:** `feature/visual-v2`
 **Depends on:** section-polish, story-threads, reading-section, economy-glance, art-of-the-day
-**Status:** Ready (supervised)
+**Status:** Merged (#157)
 **Requires:** both
 
 ### Goal
@@ -2037,34 +2151,44 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 
 ### Acceptance Criteria
 
-- [ ] **Typography:** one reading column of about 68 characters. Body text in a self-hosted, openly licensed serif (PM picks, e.g. Source Serif 4 or Literata) at about 18 px with 1.6 line height; sans-serif headings. Light and dark themes via `prefers-color-scheme`.
-- [ ] **Masthead:** title, date and a one-line edition summary. A "generated" time from a UTC timestamp, converted to the viewer's own time zone in the browser.
-- [ ] **Section bar:** a sticky bar of section chips with reading-time estimates; tapping one jumps to that section. Each section collapses with `<details>` (works without JS), and open/closed state is remembered in localStorage inside try/catch.
-- [ ] **Order:** Economy at a glance strip → news sections (stories at the top of each) → Reading → Art of the day → Sports (collapsed).
-- [ ] **Story block:** a left accent rule, a "Day N" badge, a collapsed "The story so far", then today's update.
-- [ ] **Citations:** tapping a superscript reveals the source title and domain inline. Each section's source list is collapsed by default.
-- [ ] **Economy strip:** compact cards with arrow, percentage and sparkline. Direction is never shown by colour alone.
-- [ ] **Self-contained:** a test parses the fixture-built HTML and finds no external URL in any `src`, stylesheet, font or script reference (links in `<a href>` are fine).
-- [ ] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in both themes.
-- [ ] **Weight:** the fixture build stays under a page-weight budget from config (default 1 MB including the art image).
+- [x] **Server-rendered:** sections, stories, source lists and reading times are rendered in Jinja (`templates/partials/`), so the whole brief reads without JS. The script only adds the follow-up actions, inline citations, remembered open/closed state, the current section in the bar and the viewer's local time. Old stored briefings (segments without `cited_text`, or only the plain briefing text) still render.
+- [x] **Typography:** one reading column of about 68 characters. Body text in Brief Serif, a Latin subset of Source Serif 4 (SIL OFL; regular, semibold, italic as WOFF2, 86 KB together, renamed because the licence reserves the name "Source"), at 18 px with 1.6 line height; system sans for headings and labels. Light and dark themes via `prefers-color-scheme`, every colour a CSS variable, one accent colour, thin rules, no card grid.
+- [x] **Masthead:** title, the edition date, and a one-line summary built in code: the first sentence of the lead section's first paragraph, at most 25 words, or nothing. The generated time is a `<time datetime>` in UTC, shown in the viewer's own time zone by script.
+- [x] **Section bar:** sticky, scrolls sideways inside itself, 44 px targets with reading times ("Crypto · 1 min"); the current section is marked by script; anchors land below the bar. Each section is a `<details open>` with its heading in `<summary>`; open/closed state is remembered per section name in localStorage inside try/catch.
+- [x] **Order:** masthead → Economy at a glance → news sections in their stored order (stories first in each) → Dates ahead → For the stack → Reading → Art of the day → Sports (collapsed) → Headlines → crypto prices, service health and footer. Empty blocks vanish, also from the section bar.
+- [x] **Story block:** a left accent rule, a "Day N" badge, a collapsed "The story so far", then today's update.
+- [x] **Citations:** superscripts are links to the source in the section's list (they work without JS). With JS, a tap shows title, outlet and domain inline under the paragraph; a second tap or Escape closes it. A 24 px tap area without changing the line height. Source lists are collapsed by the script (open without it, so the links land).
+- [x] **Follow-up actions:** every section and story has Elaborate, Research… and Further reading, sending the same request as before (`{action, article_ids, articles_by_id, question?}` with the page token, to `/api/research` or `RESEARCH_URL`).
+- [x] **Economy strip:** compact cards that scroll sideways on a phone, each with label, value, arrow plus word, change and sparkline; the read sits below. Direction is never shown by colour alone.
+- [x] **Self-contained:** a test parses the fixture-built HTML and finds no external URL in any `src`, stylesheet, font or script reference (links in `<a href>` are fine). A `Content-Security-Policy` meta tag allows only the hashed inline script and style, same-origin fonts and images, and `connect-src 'self'` plus the research URL's origin when it is absolute.
+- [x] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in light, dark and print.
+- [x] **Robust:** long words and URLs wrap; no sideways scroll at 320 px; text can be enlarged to 200%; `prefers-reduced-motion` respected; visible focus; printing opens every section.
+- [x] **Weight:** page, fonts and art together within `PAGE_MAX_KB` (default 1024); over it, a warning is logged. The deploy script copies the fonts beside the page only when they changed.
 - [ ] [HUMAN] the operator reviews the live page on a phone in both themes
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `templates/dashboard.html` | Modify | masthead, section bar, layout |
-| `templates/` (section, story, reading, economy, art partials) + `src/publishers/html.py` | Modify/Create | blocks above |
-| `templates/static/style.css` | Modify | V2 styles and theme variables |
-| `templates/static/fonts/` | Create | self-hosted font files and licence |
-| `tests/test_page_v2.py` | Create | external-URL, contrast and weight checks |
+| `templates/dashboard.html` | Modify | page shell: CSP, masthead, section bar, blocks, diagnostics, footer |
+| `templates/partials/` (`block`, `news`, `body`, `economy`, `dates`, `stack`, `reading`, `art`, `headlines`) | Create | one partial per block; `body` renders paragraphs, citations and the source list |
+| `templates/page.css`, `templates/page.js` | Create | V2 styles and theme variables; the enhancing script (inlined, hashed in the CSP) |
+| `templates/fonts/` | Create | Brief Serif WOFF2 files, `OFL.txt`, `README.md` (how they were built) |
+| `src/publishers/page.py` | Create | news grouping, ids, masthead line, reading times, CSP, font sync, page weight |
+| `src/publishers/html.py` | Modify | blocks in order, rendered by the partials; fonts and weight check on write |
+| `src/config.py`, `src/main.py`, `src/cli.py`, `env.example` | Modify | `PAGE_MAX_KB`, `RESEARCH_URL` |
+| `scripts/deploy-dashboard.sh` | Modify | copy referenced fonts and licence when changed; replace `functions/` instead of nesting it |
+| `tests/test_page_v2.py` | Create | the criteria on a full and an empty fixture edition |
+| existing page tests | Modify | markup that changed on purpose (server-rendered sections, "Crypto prices", category `<h3>`s) |
 
 ### Key Decisions
 
 - **No third-party requests:** fonts and images are self-hosted because the page is meant to be shared, and visitors shouldn't be tracked.
 - **`<details>` for collapsing:** it works without JS and is accessible by default.
+- **Renamed font:** a subset is a modified font, and the OFL forbids a modified version to use the Reserved Font Name "Source", so the files and the CSS family are "Brief Serif".
+- **Headlines block:** the per-category article lists stay, as one "Headlines" block with the categories as sub-headings, after the written sections.
 
 ## Feature: teaser-gate
 
@@ -2107,41 +2231,50 @@ An article whose page didn't fetch, or came back as little more than its feed te
 
 **Branch:** `feature/qualifier-fidelity`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Merged (#151)
 **Requires:** both
 
 ### Goal
 
-Numbers and dated facts keep their conditions (pending, already paid, estimated, proposed, if approved, per year) from extraction through to the written sentence.
+Numbers keep their conditions (pending, already paid, estimated, proposed, if approved, per year) from extraction through to the written sentence.
 
 ### Acceptance Criteria
 
-- [ ] **Extraction field:** each numeric or dated fact gains `qualifiers: [str]`, short phrases taken from the source. The extraction prompt says a qualifier that changes a fact's meaning must be kept.
-- [ ] **Writer rule:** the writer prompt says a number's qualifiers stay with it in the same sentence.
-- [ ] **Validator check:** a written sentence that contains a number matching a fact with non-empty `qualifiers`, but none of those qualifiers' content words, is dropped.
+- [x] **Extraction field:** `qualified_numbers`, at most 5 `{number, qualifier}` items after `claims` and before `section`: the number as written, and the article's own phrase (at most 8 words) that changes what it means. One prompt rule with one fictional example; `[]` when no number has one. Required of the model like every field but `ticker_sentiment`; `numbers` and `PARSE_REQUIRED` are unchanged.
+  - Parsing never fails on it: a malformed item is dropped, a malformed field becomes `[]`, and an item is kept only if its number and its qualifier both occur in the article text (case, whitespace and quote style ignored). Posts have none; stored extractions without the field load as `[]`.
+- [x] **Writer rule:** the Claude section, story and local briefing prompts say to keep a number's condition with it in the same sentence, or leave the number out. `article_lines` adds a "Conditions:" list ("- $14,400: already paid") and `_briefing_text` adds "Conditions: $14,400: already paid." for the local writer, so `grounding_text` covers both.
+- [x] **Validator check:** a sentence fails when it uses a qualified number (matched with its unit; plain years and unit-less numbers below 100 skipped) of an article it cites, shares no content word with the qualifier, and uses no word of the qualifier's family (`config/qualifier-families.toml`). It passes when the same number is given without the condition in another cited article or in the same article's `what_happened`.
   - Fixture: "reimbursed $14,400" with a qualifier "already paid" is dropped; "reimbursed the $14,400 she had already paid" is kept.
-  - A number whose fact has no qualifiers is unaffected.
-- [ ] **Measurement:** `summary-bakeoff` gains a qualifier-capture score: the share of ten synthetic fixture articles whose planted qualifiers survive extraction.
-  - It reports that score next to a **control arm** that passes source sentences through unchanged, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores").
-  - Running the bakeoff CLI on the fixtures prints both scores, exit 0.
+  - A number with no qualified entry is unaffected.
+  - Runs per chunk in `check_section` (sections and stories) and per sentence in `validate_briefing` (local briefing and section fallback). Reason `qualifier` in `WriterRun.dropped`, `last_run.json` and the "dropped a chunk" log line, with the number and the condition. `QUALIFIER_CHECK` = `enforce` (default), `warn` or `off`.
+- [x] **Measurement:** `morning-brief bakeoff --qualifiers [--model M]` runs the real extraction on the ten synthetic fixture articles and prints the qualifier-capture score (the share of articles whose planted qualifiers all survive extraction) and precision (the share of returned qualifiers that were planted).
+  - It reports both next to a **control arm** that returns each article's own sentences as its qualifiers, scored by the same function, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores"). Each fixture article also has at least 3 plain numbers with no condition.
+  - Running the bakeoff CLI on the fixtures prints both arms, exit 0.
 - [ ] [HUMAN] review one live edition for numbers that lost their conditions
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/processors/extractor.py`, `src/summarizers/schema.py` | Modify | `qualifiers` field |
-| `src/processors/extractor.py` (prompt) | Modify | keep meaning-changing qualifiers |
-| `src/summarizers/claude_writer.py`, `src/summarizers/local.py` (prompts) | Modify | qualifiers stay with their number |
+| `src/summarizers/schema.py` | Modify | `qualified_numbers` field, parse-time cleaning |
+| `src/summarizers/local.py` | Modify | extraction prompt rule; local briefing rule, "Conditions", local check |
+| `src/summarizers/claude_writer.py`, `src/stories/writer.py` | Modify | prompt rule, "Conditions" lines, chunk check and drop reason |
+| `src/summarizers/writer.py` | Modify | per-section drop stats include new reasons |
 | `src/validators/qualifiers.py` | Create | number/qualifier check |
-| `src/summarizers/bakeoff.py` | Modify | qualifier-capture score and control arm |
-| `tests/test_qualifiers.py` | Create | validator criteria |
+| `config/qualifier-families.toml` | Create | qualifier families: the closed list of conditions that count |
+| `src/validators/grounding.py`, `src/config.py` | Modify | `QUALIFIER_CHECK` |
+| `src/db.py` | Modify | load stored `qualified_numbers` |
+| `src/summarizers/bakeoff.py`, `src/cli.py` | Modify | `bakeoff --qualifiers`: capture, precision, control arm |
+| `tests/test_qualifiers.py` | Create | the criteria |
 | `tests/fixtures/v2/qualifiers/` | Create | ten synthetic articles with planted qualifiers |
+| `tests/test_art.py`, `tests/fixtures/section_polish_bodies.json` | Modify | pinned prompt/schema hashes and request bodies, updated on purpose |
+| `README.md` | Modify | `QUALIFIER_CHECK`, `bakeoff --qualifiers` |
 
 ### Key Decisions
 
+- **A closed list of conditions.** On 68 live articles the local model returned 138 "qualifiers", nearly all plain descriptions ("light years away", "of the vote"). Only phrases that use a family trigger, next to their number, are kept.
 - **Drop, don't fix:** the validator drops a qualifier-less sentence rather than trying to repair it. That's cheap, and a missing sentence is better than a misleading one.
 - **Measure the model:** qualifier capture depends on the model's behavior, so it's tracked as a bakeoff score rather than asserted as a pass/fail unit test.
 

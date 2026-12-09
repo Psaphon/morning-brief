@@ -1,0 +1,18 @@
+{
+  "id": 9,
+  "title": "Corvel farmers seek drought aid",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "Corvel farmers requested $6.5 million in drought aid from the province. The region has 1,250 farms. Rainfall was 310 millimeters, below the average. Growers sold 8,900 tonnes of grain.",
+  "planted": [
+    {
+      "number": "$6.5 million",
+      "qualifier": "requested"
+    }
+  ],
+  "plain": [
+    "1,250 farms",
+    "310 millimeters",
+    "8,900 tonnes"
+  ]
+}

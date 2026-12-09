@@ -22,10 +22,14 @@ import httpx
 
 from ..config import WriterConfig
 from ..processors.freshness import relative_when, when_grounding
+from ..processors.interest import Interests
 from ..validators.attribution import check_chunk_attribution, claims_from, people_from
 from ..validators.grounding import ValidatorRun, check_chunk
+from ..validators.qualifiers import REASON as QUALIFIER_REASON
+from ..validators.qualifiers import check_chunk_qualifiers, condition_lines
 from ..validators.rules import check_chunk_filler
 from ..validators.tone import check_chunk_tone
+from .budget import fit_articles
 from .local import _briefing_text
 
 logger = logging.getLogger(__name__)
@@ -49,6 +53,8 @@ no speculation, no filler.
 marker: [[id]] for one article, or [[id1,id2]] when it combines several. Use only the \
 ids given. Put the marker after the final punctuation.
 - Copy names, numbers and dates exactly as the articles state them.
+- Keep a number's condition (its "Conditions" entry, such as "already paid" or "proposed") \
+with it in the same sentence, or leave the number out.
 - Write tense from the brief date: past events in past tense; never "today" or "tomorrow" \
 for an event on another date.
 - Report what happened in neutral terms, the same way whoever the subject is. Use the \
@@ -170,6 +176,52 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
     brief_date = next((a["brief_date"] for a in articles if a.get("brief_date")), None)
     if brief_date:
         lines.insert(1, f"Brief date: {brief_date}")
+    lines.extend(article_lines(articles))
+    return {
+        "model": config.model,
+        # Thinking tokens count toward max_tokens, so leave room beyond the answer.
+        "max_tokens": config.max_words * 3 + 300 + THINKING_HEADROOM_TOKENS,
+        # A grounded rewrite of given extractions needs little reasoning.
+        "output_config": {"effort": "low"},
+        "system": SYSTEM_PROMPT.format(min_words=config.min_words, max_words=config.max_words),
+        "messages": [{"role": "user", "content": "\n".join(lines).rstrip()}],
+    }
+
+
+def request_text(body: dict) -> str:
+    """Everything a Messages API *body* sends the model: system text plus user content."""
+    return "\n".join([body.get("system", ""), *(m["content"] for m in body["messages"])])
+
+
+def fit_section(
+    config: WriterConfig,
+    section: str,
+    articles: list[dict],
+    *,
+    chars_per_token: int,
+    interests: Interests | None = None,
+    budget: int | None = None,
+) -> list[dict]:
+    """The articles of *section* that fit one ``build_request`` within the token budget.
+
+    *budget* defaults to ``WRITER_MAX_INPUT_TOKENS``; see :func:`budget.fit_articles`.
+    """
+    return fit_articles(
+        articles,
+        lambda arts: request_text(build_request(config, section, arts)),
+        budget=config.max_input_tokens if budget is None else budget,
+        chars_per_token=chars_per_token,
+        interests=interests,
+        label=f"Section {section!r}",
+    )
+
+
+def article_lines(articles: list[dict]) -> list[str]:
+    """The request lines for *articles*: id and title, source, when, extraction fields.
+
+    :func:`grounding_text` must cover every fact these lines show.
+    """
+    lines: list[str] = []
     for article in articles:
         lines.append(f"[{article['id']}] {article.get('title', '')}")
         lines.append(f"Source: {article.get('source', '')}")
@@ -194,16 +246,12 @@ def build_request(config: WriterConfig, section: str, articles: list[dict]) -> d
                 # An evaluative claim is given in its neutral wording; the source's loaded
                 # words are not shown to the writer.
                 lines.append(f"- {who}{about}: {c.neutral or c.text}")
+        conditions = condition_lines(article.get("qualified_numbers"))
+        if conditions:
+            lines.append("Conditions:")
+            lines.extend(f"- {c}" for c in conditions)
         lines.append("")
-    return {
-        "model": config.model,
-        # Thinking tokens count toward max_tokens, so leave room beyond the answer.
-        "max_tokens": config.max_words * 3 + 300 + THINKING_HEADROOM_TOKENS,
-        # A grounded rewrite of given extractions needs little reasoning.
-        "output_config": {"effort": "low"},
-        "system": SYSTEM_PROMPT.format(min_words=config.min_words, max_words=config.max_words),
-        "messages": [{"role": "user", "content": "\n".join(lines).rstrip()}],
-    }
+    return lines
 
 
 async def request_section(
@@ -213,7 +261,18 @@ async def request_section(
     section: str,
     articles: list[dict],
 ) -> ClaudeReply:
-    """One Messages API call. Raises ``WriterError`` on an HTTP error, timeout or bad reply."""
+    """One section call. Raises ``WriterError`` on an HTTP error, timeout or bad reply."""
+    return await post_messages(client, config, api_key, build_request(config, section, articles))
+
+
+async def post_messages(
+    client: httpx.AsyncClient, config: WriterConfig, api_key: str, body: dict
+) -> ClaudeReply:
+    """POST one Messages API *body*; the shared HTTP part of every writer call.
+
+    Raises ``WriterError`` on an HTTP error, timeout or bad reply. The key is sent in a
+    header and never appears in an error message.
+    """
     try:
         resp = await client.post(
             config.api_url,
@@ -222,7 +281,7 @@ async def request_section(
                 "anthropic-version": ANTHROPIC_VERSION,
                 "content-type": "application/json",
             },
-            json=build_request(config, section, articles),
+            json=body,
             timeout=config.timeout_s,
         )
         resp.raise_for_status()
@@ -290,6 +349,7 @@ def grounding_text(article: dict) -> str:
 
     The grounding check must see the same facts as the writer: a name or role taken
     from the People or Statements lines, or the outlet on the Source line, is grounded.
+    The Conditions lines are part of ``_briefing_text``.
     Checking only title + ``what_happened`` + ``details`` dropped those chunks as
     ungrounded names and sent 5 of 7 sections to the local fallback (2026-12-01/02).
     """
@@ -322,7 +382,7 @@ def check_section(
     dropped = 0
     previous_dropped = True  # the first chunk opens the section
     for body, ids in chunks:
-        reason = _chunk_failure(
+        reason, detail = _chunk_verdict(
             body,
             ids,
             sources,
@@ -338,7 +398,11 @@ def check_section(
         else:
             dropped += 1
             run.dropped[reason] = run.dropped.get(reason, 0) + 1
-            logger.info("Writer dropped a chunk (%s): %s", reason, body.strip()[:400])
+            logger.info(
+                "Writer dropped a chunk (%s): %s",
+                f"{reason}: {detail}" if detail else reason,
+                body.strip()[:400],
+            )
     total = len(chunks)
     if not kept or dropped / total > config.max_drop_share:
         logger.warning(
@@ -365,12 +429,28 @@ def _chunk_failure(
     earlier: Sequence[str] = (),
     opens_section: bool = True,
 ) -> str | None:
+    """The reason *body* is dropped, or None (see :func:`_chunk_verdict`)."""
+    return _chunk_verdict(body, ids, sources, validator, by_id, section, earlier, opens_section)[0]
+
+
+def _chunk_verdict(
+    body: str,
+    ids: list[int | str],
+    sources: dict[int, str],
+    validator: ValidatorRun | None,
+    by_id: dict[int, dict] | None = None,
+    section: str | None = None,
+    earlier: Sequence[str] = (),
+    opens_section: bool = True,
+) -> tuple[str | None, str]:
+    """``(reason, detail)``: why *body* is dropped (None: kept) and, for a qualifier
+    drop, which number lost which condition ("" otherwise)."""
     if not ids:
-        return "uncited"
+        return "uncited", ""
     if any(not isinstance(i, int) or i not in sources for i in ids):
-        return "unknown_id"
+        return "unknown_id", ""
     if validator is None or validator.mode == "off":
-        return None
+        return None, ""
     reason = check_chunk(
         body,
         [sources[i] for i in ids if isinstance(i, int)],
@@ -413,10 +493,21 @@ def _chunk_failure(
                 None,
             ),
         )
+    detail = ""
+    if reason is None and validator.qualifier_mode != "off":
+        cited = [(by_id or {})[i] for i in ids if isinstance(i, int) and i in (by_id or {})]
+        miss = check_chunk_qualifiers(body, cited)
+        if miss is not None:
+            if validator.qualifier_mode == "warn":
+                logger.warning(
+                    "Qualifier check (%s) kept in writer output: %s", miss, body.strip()[:400]
+                )
+            else:
+                reason, detail = QUALIFIER_REASON, str(miss)
     if reason is not None and validator.mode == "warn":
         logger.warning("Ungrounded chunk (%s) kept in writer output: %s", reason, body[:120])
-        return None
-    return reason
+        return None, ""
+    return reason, detail
 
 
 def _join(pieces: list[str]) -> str:

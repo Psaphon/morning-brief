@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from .timeutil import UTC_Z_FORMAT, normalise_timestamp
 
 logger = logging.getLogger(__name__)
+
+_MET_PAGE_RE = re.compile(r"metmuseum\.org/art/collection/search/(\d+)")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
@@ -147,6 +150,83 @@ CREATE TABLE IF NOT EXISTS filing_facts (
     extracted_at TEXT NOT NULL,
     error TEXT
 );
+
+-- Story threads (src/stories/store.py). Like the filings tables, deliberately outside the
+-- 2-day article retention: story_items keeps its own copy of what it shows (title, url,
+-- source, date) and has no foreign key to articles, so deleting an article breaks nothing.
+-- An article belongs to at most one story. Dates are UTC YYYY-MM-DD.
+CREATE TABLE IF NOT EXISTS stories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    section TEXT NOT NULL,
+    keys TEXT NOT NULL DEFAULT '[]',
+    background TEXT NOT NULL DEFAULT '',
+    started TEXT NOT NULL,
+    last_update TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'dormant', 'closed')),
+    pinned INTEGER NOT NULL DEFAULT 0,
+    status_since TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS story_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    story INTEGER NOT NULL REFERENCES stories(id),
+    article INTEGER UNIQUE NOT NULL,
+    date TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_story_items_story ON story_items(story, date);
+
+-- Dates ahead (src/processors/dates_ahead.py). Outside the 2-day article retention like the
+-- story tables: each row keeps its own copy of what it shows, and has no foreign key to
+-- articles. One row per URL; ``also`` lists other sources of the same event as JSON
+-- ``[{"url", "source"}]``. Dates are UTC YYYY-MM-DD; rows whose date has passed are deleted.
+CREATE TABLE IF NOT EXISTS dates_ahead (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    url TEXT UNIQUE NOT NULL,
+    date TEXT NOT NULL,
+    text TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    section TEXT NOT NULL DEFAULT '',
+    topic_keys TEXT NOT NULL DEFAULT '[]',
+    also TEXT NOT NULL DEFAULT '[]',
+    first_seen TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dates_ahead_date ON dates_ahead(date, first_seen);
+
+-- For the stack (src/fetchers/releases.py): per GitHub repo, the newest release shown and
+-- the day it was shown. Releases are never articles. ``prev_shown`` is the value before
+-- ``shown_on``, so a same-day re-run shows the same list. Timestamps are ISO-8601 UTC.
+CREATE TABLE IF NOT EXISTS stack_releases (
+    repo TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL,
+    last_shown TEXT,
+    shown_on TEXT,
+    prev_shown TEXT
+);
+
+-- Flags for a downstream triage tool (src/processors/flags.py): each URL written to a flag
+-- file and when (ISO-8601 UTC). A URL flagged in the last 30 days is not flagged again.
+CREATE TABLE IF NOT EXISTS flagged_urls (
+    url TEXT PRIMARY KEY,
+    flagged_at TEXT NOT NULL
+);
+
+-- Economy at a glance (src/economy/): one row per series and observation date. The
+-- date is ISO (YYYY-MM-DD; monthly series use the 1st). ``first_seen`` is the UTC day
+-- the observation first arrived, which marks a new release. Kept 400 days.
+CREATE TABLE IF NOT EXISTS economy_observations (
+    series TEXT NOT NULL,
+    date TEXT NOT NULL,
+    value REAL NOT NULL,
+    first_seen TEXT NOT NULL,
+    PRIMARY KEY (series, date)
+);
+
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_fetched ON articles(fetched_at);
@@ -201,6 +281,11 @@ class Database:
             ("ALTER TABLE filing_facts ADD COLUMN guidance_base REAL", "guidance_base"),
             ("ALTER TABLE filing_facts ADD COLUMN guidance_low_pct REAL", "guidance_low_pct"),
             ("ALTER TABLE filing_facts ADD COLUMN guidance_high_pct REAL", "guidance_high_pct"),
+            # Art of the day: which museum object was shown on which day, plus the block.
+            ("ALTER TABLE artworks ADD COLUMN museum TEXT", "artworks.museum"),
+            ("ALTER TABLE artworks ADD COLUMN object_id TEXT", "artworks.object_id"),
+            ("ALTER TABLE artworks ADD COLUMN shown_on TEXT", "artworks.shown_on"),
+            ("ALTER TABLE artworks ADD COLUMN details TEXT", "artworks.details"),
         ]
         for sql, name in migrations:
             try:
@@ -213,8 +298,31 @@ class Database:
         self.conn.executescript("""
             CREATE INDEX IF NOT EXISTS idx_articles_score ON articles(score);
             CREATE INDEX IF NOT EXISTS idx_articles_last_seen ON articles(last_seen_at);
+            CREATE INDEX IF NOT EXISTS idx_artworks_shown ON artworks(shown_on);
         """)
+        self._backfill_artwork_keys()
         self._normalise_published_at()
+
+    def _backfill_artwork_keys(self) -> None:
+        """Give rows from the old Met fetcher their museum, object id and day.
+
+        Their ``source_url`` is the Met object page, which ends in the object id, so
+        works shown before the upgrade still count for the 60-day repeat check.
+        """
+        rows = self.conn.execute(
+            "SELECT id, source_url, fetched_at FROM artworks WHERE museum IS NULL"
+        ).fetchall()
+        updates = []
+        for row in rows:
+            match = _MET_PAGE_RE.search(row["source_url"] or "")
+            if match:
+                updates.append(("met", match.group(1), (row["fetched_at"] or "")[:10], row["id"]))
+        if updates:
+            self.conn.executemany(
+                "UPDATE artworks SET museum = ?, object_id = ?, shown_on = ? WHERE id = ?",
+                updates,
+            )
+            self.conn.commit()
 
     def _normalise_published_at(self) -> int:
         """Rewrite legacy RFC 822 published_at values as ISO-8601 UTC 'Z'.
@@ -590,6 +698,31 @@ class Database:
                 out[row["article_id"]] = value if isinstance(value, str) else None
         return out
 
+    def get_extraction_qualified_numbers(self, article_ids: list[int]) -> dict[int, list[dict]]:
+        """Stored ``qualified_numbers`` per article id, well-formed items only.
+
+        Extractions saved before the field existed, posts, and malformed values give ``[]``.
+        """
+        from .validators.qualifiers import qualified_from
+
+        out: dict[int, list[dict]] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    value = json.loads(row["json"]).get("qualified_numbers")
+                except (json.JSONDecodeError, AttributeError):
+                    value = None
+                out[row["article_id"]] = [
+                    {"number": q.number, "qualifier": q.qualifier} for q in qualified_from(value)
+                ]
+        return out
+
     def get_extraction_sections(self, article_ids: list[int]) -> dict[int, str | None]:
         """The ``section`` each article's stored extraction named (None if absent or invalid)."""
         out: dict[int, str | None] = {}
@@ -626,6 +759,44 @@ class Database:
                 out[row["article_id"]] = kind if isinstance(kind, str) else None
         return out
 
+    def get_extraction_what_happened(self, article_ids: list[int]) -> dict[int, str]:
+        """The validated ``what_happened`` per article id; articles without one are absent."""
+        out: dict[int, str] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    text = json.loads(row["json"]).get("what_happened")
+                except (json.JSONDecodeError, AttributeError):
+                    text = None
+                if isinstance(text, str) and text.strip():
+                    out[row["article_id"]] = text
+        return out
+
+    def flagged_urls_since(self, since: datetime) -> set[str]:
+        """URLs written to a flag file at or after *since* (aware datetime)."""
+        rows = self.conn.execute(
+            "SELECT url FROM flagged_urls WHERE flagged_at >= ?",
+            (since.astimezone(timezone.utc).isoformat(),),
+        ).fetchall()
+        return {row["url"] for row in rows}
+
+    def record_flagged(self, urls: list[str], now: datetime, keep_days: int = 30) -> None:
+        """Record *urls* as flagged at *now* (an earlier record is kept) and prune old rows."""
+        cutoff = (now - timedelta(days=keep_days)).astimezone(timezone.utc).isoformat()
+        self.conn.execute("DELETE FROM flagged_urls WHERE flagged_at < ?", (cutoff,))
+        stamp = now.astimezone(timezone.utc).isoformat()
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO flagged_urls (url, flagged_at) VALUES (?, ?)",
+            [(url, stamp) for url in urls],
+        )
+        self.conn.commit()
+
     def get_extraction_attribution(self, article_ids: list[int]) -> dict[int, dict[str, list]]:
         """Stored ``people`` and ``claims`` per article id (empty lists when missing or old)."""
         out: dict[int, dict[str, list]] = {}
@@ -648,6 +819,34 @@ class Database:
                     if isinstance(data.get(key), list)
                     else []
                     for key in ("people", "claims")
+                }
+        return out
+
+    def get_extraction_story_fields(self, article_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """Stored ``topic_keys`` per article id.
+
+        Extractions saved before story threads, posts, and malformed values give
+        ``{"topic_keys": []}``.
+        """
+        from .summarizers.schema import clean_topic_keys
+
+        out: dict[int, dict[str, Any]] = {}
+        for i in range(0, len(article_ids), 500):  # stay under SQLite's variable limit
+            chunk = article_ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.conn.execute(
+                f"SELECT article_id, json FROM extractions WHERE article_id IN ({marks})",
+                chunk,
+            ).fetchall()
+            for row in rows:
+                try:
+                    data = json.loads(row["json"])
+                except json.JSONDecodeError:
+                    data = {}
+                if not isinstance(data, dict):
+                    data = {}
+                out[row["article_id"]] = {
+                    "topic_keys": clean_topic_keys(data.get("topic_keys")),
                 }
         return out
 
@@ -712,46 +911,147 @@ class Database:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def get_latest_market_data(self) -> list[dict[str, Any]]:
-        """Get the most recent market data for each symbol."""
+    def get_latest_market_data(self, max_age_hours: int = 36) -> list[dict[str, Any]]:
+        """The newest crypto price and gas row per symbol, fetched in the last *max_age_hours*.
+
+        Only CoinGecko prices and Etherscan gas: rows left by the removed FRED, Finnhub
+        and DeFi Llama fetchers are never shown.
+        """
+        since = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
         rows = self.conn.execute(
             """SELECT m.* FROM market_data m
                INNER JOIN (
                    SELECT symbol, MAX(fetched_at) as max_fetched
-                   FROM market_data GROUP BY symbol
+                   FROM market_data
+                   WHERE data_type IN ('crypto_price', 'gas_price')
+                   GROUP BY symbol
                ) latest ON m.symbol = latest.symbol
                        AND m.fetched_at = latest.max_fetched
+               WHERE m.fetched_at >= ?
                ORDER BY m.data_type, m.symbol""",
+            (since,),
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def insert_artwork(
-        self,
-        title: str,
-        artist: str | None = None,
-        date: str | None = None,
-        medium: str | None = None,
-        image_url: str | None = None,
-        source_url: str | None = None,
-    ) -> None:
-        """Insert an artwork record."""
+    # --- Economy at a glance --------------------------------------------------------
+
+    def upsert_economy_observations(
+        self, observations: dict[str, list[tuple[str, float]]], today: str
+    ) -> int:
+        """Store fetched observations; a revised value replaces the old one, keeping
+        ``first_seen``. Returns the number of observations not stored before."""
+        before = self.conn.total_changes
+        new = 0
+        for series, points in observations.items():
+            for day, value in points:
+                cur = self.conn.execute(
+                    "INSERT OR IGNORE INTO economy_observations (series, date, value, first_seen) "
+                    "VALUES (?, ?, ?, ?)",
+                    (series, day, value, today),
+                )
+                if cur.rowcount == 1:
+                    new += 1
+                else:
+                    self.conn.execute(
+                        "UPDATE economy_observations SET value = ? "
+                        "WHERE series = ? AND date = ? AND value != ?",
+                        (value, series, day, value),
+                    )
+        if self.conn.total_changes != before:
+            self.conn.commit()
+        return new
+
+    def economy_observations(self) -> dict[str, list[dict[str, Any]]]:
+        """Every stored observation, per series, oldest first."""
+        rows = self.conn.execute(
+            "SELECT series, date, value, first_seen FROM economy_observations ORDER BY series, date"
+        ).fetchall()
+        out: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            out.setdefault(row["series"], []).append(dict(row))
+        return out
+
+    def prune_economy_observations(self, today: str, keep_days: int = 400) -> int:
+        """Delete observations dated more than *keep_days* before *today*."""
+        cutoff = (datetime.fromisoformat(today) - timedelta(days=keep_days)).date().isoformat()
+        cur = self.conn.execute("DELETE FROM economy_observations WHERE date < ?", (cutoff,))
+        self.conn.commit()
+        return cur.rowcount
+
+    # --- Art of the day -------------------------------------------------------------
+
+    def record_art(self, day: str, art: dict[str, Any]) -> None:
+        """Store the work shown on *day* (``YYYY-MM-DD``) with its whole art block.
+
+        ``museum`` and ``object_id`` are what the 60-day repeat check reads; ``details``
+        is the block the page and terminal render, so a same-day re-run reuses it.
+        """
         now = datetime.now(timezone.utc).isoformat()
         self.conn.execute(
             """INSERT INTO artworks
-               (title, artist, date, medium, image_url, source_url, fetched_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (title, artist, date, medium, image_url, source_url, now),
+               (title, artist, date, medium, image_url, source_url, fetched_at,
+                museum, object_id, shown_on, details)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                art.get("title") or "Untitled",
+                art.get("artist"),
+                art.get("date"),
+                art.get("medium"),
+                art.get("image_url"),
+                art.get("source_url"),
+                now,
+                art.get("museum"),
+                str(art.get("object_id")) if art.get("object_id") is not None else None,
+                day,
+                json.dumps(art),
+            ),
         )
         self.conn.commit()
 
-    def get_todays_artwork(self) -> list[dict[str, Any]]:
-        """Get artworks fetched today."""
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    def get_art_for(self, day: str) -> dict[str, Any] | None:
+        """The art block stored for *day*, or None (also for rows from before the block)."""
+        row = self.conn.execute(
+            """SELECT details FROM artworks
+               WHERE shown_on = ? AND details IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (day,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            data = json.loads(row["details"])
+        except json.JSONDecodeError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def get_todays_art(self) -> dict[str, Any] | None:
+        """Today's (UTC) art block, or None."""
+        return self.get_art_for(datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+
+    def recent_art_keys(self, day: str, days: int = 60) -> set[tuple[str, str]]:
+        """``(museum, object_id)`` of every work shown in the *days* days before *day*."""
+        from datetime import date as _date
+        from datetime import timedelta
+
+        start = (_date.fromisoformat(day) - timedelta(days=days)).isoformat()
         rows = self.conn.execute(
-            "SELECT * FROM artworks WHERE fetched_at >= ? ORDER BY id",
-            (today,),
+            """SELECT museum, object_id FROM artworks
+               WHERE museum IS NOT NULL AND object_id IS NOT NULL
+                 AND shown_on >= ? AND shown_on < ?""",
+            (start, day),
         ).fetchall()
-        return [dict(row) for row in rows]
+        return {(row["museum"], row["object_id"]) for row in rows}
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
 
     def save_briefing(
         self,

@@ -1,11 +1,10 @@
-"""Crypto data fetcher — CoinGecko, DeFi Llama, Etherscan.
+"""Crypto data fetcher — CoinGecko, Etherscan.
 
-Fetches cryptocurrency and DeFi market data:
+Fetches cryptocurrency market data, shown as a small "Crypto" list when present:
 - CoinGecko: Top crypto prices (BTC, ETH + watchlist) — requires free demo key
-- DeFi Llama: DeFi TVL snapshot — no key required
 - Etherscan: ETH gas prices — requires free key
 
-DeFi Llama is always available (no key). Others degrade gracefully without keys.
+Both skip without a key, so with neither configured nothing is fetched or shown.
 """
 
 from __future__ import annotations
@@ -101,83 +100,6 @@ async def fetch_coingecko_prices(
     return results
 
 
-async def fetch_defi_llama_tvl(
-    client: httpx.AsyncClient,
-) -> list[CryptoDataPoint]:
-    """Fetch DeFi TVL from DeFi Llama.
-
-    DeFi Llama: unlimited, no key required.
-    Endpoint: GET https://api.llama.fi/v2/historicalChainTvl
-    Returns array of {date, tvl} for total DeFi TVL.
-    Also: GET /v2/chains for per-chain breakdown.
-    """
-    results: list[CryptoDataPoint] = []
-
-    # Total DeFi TVL
-    try:
-        resp = await client.get(
-            "https://api.llama.fi/v2/historicalChainTvl",
-            timeout=REQUEST_TIMEOUT,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-        if data and isinstance(data, list):
-            latest = data[-1]
-            tvl = latest.get("tvl")
-            if tvl is not None:
-                # Calculate change from previous day
-                change_pct = None
-                if len(data) >= 2:
-                    prev_tvl = data[-2].get("tvl")
-                    if prev_tvl and prev_tvl != 0:
-                        change_pct = ((tvl - prev_tvl) / prev_tvl) * 100
-
-                results.append(
-                    CryptoDataPoint(
-                        symbol="DEFI_TVL",
-                        data_type="defi_tvl",
-                        value=tvl,
-                        change_pct=change_pct,
-                        extra={"date": latest.get("date")},
-                    )
-                )
-                logger.debug("Total DeFi TVL: $%.2fB", tvl / 1e9)
-
-    except httpx.HTTPError as e:
-        logger.warning("Failed to fetch DeFi Llama TVL: %s", e)
-
-    # Top chains by TVL
-    try:
-        resp = await client.get(
-            "https://api.llama.fi/v2/chains",
-            timeout=REQUEST_TIMEOUT,
-        )
-        resp.raise_for_status()
-        chains = resp.json()
-
-        # Top 5 chains
-        if isinstance(chains, list):
-            sorted_chains = sorted(chains, key=lambda c: c.get("tvl", 0), reverse=True)
-            for chain in sorted_chains[:5]:
-                name = chain.get("name", "Unknown")
-                tvl = chain.get("tvl")
-                if tvl is not None:
-                    results.append(
-                        CryptoDataPoint(
-                            symbol=f"CHAIN_{name.upper()}",
-                            data_type="chain_tvl",
-                            value=tvl,
-                            extra={"chain": name},
-                        )
-                    )
-
-    except httpx.HTTPError as e:
-        logger.warning("Failed to fetch DeFi Llama chains: %s", e)
-
-    return results
-
-
 async def fetch_etherscan_gas(
     client: httpx.AsyncClient,
     api_key: str = "",
@@ -244,13 +166,12 @@ async def fetch_all_crypto(
 ) -> list[CryptoDataPoint]:
     """Fetch all crypto data from configured sources.
 
-    DeFi Llama always runs (no key needed). Others require keys.
+    Each source needs its key; without one it is skipped.
     """
     import asyncio
 
     tasks = [
         fetch_coingecko_prices(client, coingecko_key),
-        fetch_defi_llama_tvl(client),
         fetch_etherscan_gas(client, etherscan_key),
     ]
 

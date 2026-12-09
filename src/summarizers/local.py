@@ -20,11 +20,18 @@ import httpx
 from ..config import OllamaConfig
 from ..http import make_client
 from ..processors.freshness import exclude_teasers, relative_when, when_grounding
-from ..processors.interest import Interests, filter_by_feed_minimum, interest_score
+from ..processors.interest import (
+    Interests,
+    filter_by_feed_minimum,
+    interest_score,
+    order_by_interest,
+)
 from ..validators.attribution import validate_attribution
 from ..validators.grounding import ValidatorRun
+from ..validators.qualifiers import condition_lines, validate_qualifiers
 from ..validators.rules import validate_filler
 from ..validators.tone import validate_tone
+from .budget import fit_articles
 from .schema import (
     BASE_EXTRACTION_SCHEMA,
     EXTRACTION_SCHEMA,
@@ -55,6 +62,10 @@ REQUEST_TIMEOUT = 120.0
 
 # Longer timeout for briefing — one call with larger context
 BRIEFING_TIMEOUT = 300.0
+
+# Output allowance of a briefing or local section call; its input budget is the rest of
+# BRIEFING_NUM_CTX.
+BRIEFING_NUM_PREDICT = 1500
 
 # JSON schema passed as Ollama's ``format``: the model's output is constrained to
 # it, so a quote inside a segment's text is always escaped. Without it, gemma4
@@ -117,6 +128,12 @@ or judgmental wording (for example "X doubled down on <loaded description>"), el
 For an evaluative claim, neutral is the same claim stated as a concrete action with no \
 judgment ("X announced <concrete action>"); use "" when tone is neutral. This applies the \
 same way whoever the subject is. Keep the loaded words only in text, as the source's wording.
+- qualified_numbers: up to 5 figures that come with a condition, as {{number, qualifier}}, \
+both copied from the article (qualifier at most 8 words). A condition is wording such as \
+proposed, requested, pending, if approved, estimated, forecast, up to, already paid, per year, \
+over ten years or alleged. Example: "Port Vela would spend up to $3 million on the pier" gives \
+{{"number": "$3 million", "qualifier": "up to"}}. A description of what the figure counts is \
+not a condition. Use [] if no figure has one.
 - section: where a reader would look for this story, by what it is about and not by the \
 source: us-politics, florida-politics, world-news, crypto, software-dev, art, science-space, \
 sports, reading (essays, long reads, book and culture pieces) or drop (no national or \
@@ -127,6 +144,9 @@ crypto means blockchain, tokens and exchanges only.
 "opinion" (a columnist's or author's view) or "essay" (history or explainer with no news \
 event). When unsure, use "news".
 - status: "happened", "scheduled" (still to come) or "ongoing".
+- topic_keys: 3 to 6 short keys that identify this specific story, not its subject: proper \
+names and specific terms copied from the article (for example "Example Bay bridge", \
+"harbor strike"). Never broad subjects such as "politics", "AI", "economy" or "crypto".
 - is_roundup: true ONLY if the article is a list of separate, unrelated news items under one \
 headline, such as "Morning briefing", "5 things to know today" or "Theme park news: A, B and C". \
 One story told with background, several people, places, figures or reactions is NOT a roundup: \
@@ -319,6 +339,7 @@ def extract_post(article: dict) -> SummaryResult:
         "event_date": None,
         "status": "happened",
         "is_roundup": False,
+        "qualified_numbers": [],
     }
     return SummaryResult(
         article_id=article["id"],
@@ -361,12 +382,13 @@ async def summarize_single(
             error="Article text too short",
         )
 
+    text = truncate_text(full_text, extraction_max_chars(config))
     prompt = EXTRACTION_PROMPT.format(
         title=title,
         source=source,
         category=category,
         published=_published_date(article),
-        text=truncate_text(full_text, extraction_max_chars(config)),
+        text=text,
     )
     tickers = list(tickers) if tickers else []
     if tickers:
@@ -402,7 +424,9 @@ async def summarize_single(
             try:
                 if not raw:
                     raise ExtractionError("Empty response from Ollama")
-                extraction = parse_extraction(raw, config.extract_max_words, tickers)
+                extraction = parse_extraction(
+                    raw, config.extract_max_words, tickers, article_text=f"{title}\n{text}"
+                )
             except ExtractionError as e:
                 invalid_replies += 1
                 if invalid_replies < 2:
@@ -455,6 +479,46 @@ async def summarize_single(
             success=False,
             error=error,
         )
+
+
+async def ollama_json(
+    config: OllamaConfig,
+    prompt: str,
+    schema: dict,
+    *,
+    num_predict: int = 64,
+    timeout: float = REQUEST_TIMEOUT,
+) -> dict:
+    """One structured-output ``/api/generate`` call; the reply parsed as a JSON object.
+
+    Thinking is off and the temperature 0 with the extraction seed, so the same prompt
+    gives the same answer. Raises ``httpx.HTTPError`` or ``ValueError`` (bad reply); the
+    caller decides what a failure means.
+    """
+    async with make_client() as client:
+        resp = await client.post(
+            f"{config.host}/api/generate",
+            json={
+                "model": config.model,
+                "prompt": prompt,
+                "stream": False,
+                "think": False,
+                "format": schema,
+                "options": {
+                    "num_ctx": config.num_ctx,
+                    "temperature": 0,
+                    "seed": config.extract_seed,
+                    "num_predict": num_predict,
+                },
+            },
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        raw = resp.json().get("response", "")
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("reply is not a JSON object")
+    return data
 
 
 async def _async_sleep(seconds: float) -> None:
@@ -615,7 +679,6 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "Requirements:\n"
         "- 4-6 thematic segments total, grouping related stories across categories.\n"
         "- The first segment should cover the most significant developments (the lead).\n"
-        "- The last segment should look ahead: what to watch for tomorrow.\n"
         "- Each segment text should be 2-3 paragraphs, professional analyst tone.\n"
         "- source_article_ids lists the bracketed article IDs that informed that segment.\n"
         "- Total text across all segments: 500-1000 words.\n"
@@ -626,6 +689,8 @@ def _build_briefing_prompt(summaries_by_category: dict[str, list[tuple[int, str]
         "If no role is given, leave the person out.\n"
         "- Keep quotes and said-statements attached to their speaker; never give a "
         "statement to the person it is about.\n"
+        "- Keep a number's condition (its 'Conditions' entry, such as 'already paid' or "
+        "'proposed') with it in the same sentence, or leave the number out.\n"
         "- Output ONLY the JSON object. Do not include markdown fences or any other text."
     )
 
@@ -647,26 +712,34 @@ def _briefing_articles(articles: list[dict]) -> list[dict]:
 
 
 def _briefing_text(article: dict) -> str:
-    """An article's briefing text: ``what_happened`` plus its surviving ``details``."""
-    return " ".join([article["summary"], *(article.get("details") or [])])
+    """An article's briefing text: ``what_happened``, its surviving ``details``, and its
+    qualified numbers as ``Conditions: $14,400: already paid; ...`` when it has any."""
+    parts = [article["summary"], *(article.get("details") or [])]
+    conditions = condition_lines(article.get("qualified_numbers"))
+    if conditions:
+        parts.append(f"Conditions: {'; '.join(conditions)}.")
+    return " ".join(parts)
 
 
 def with_details(db: Database, articles: list[dict], brief_date: str | None = None) -> list[dict]:
     """Copies of *articles* carrying their stored ``details`` (read from ``extractions``).
 
-    Each copy also carries its extraction's ``event_date`` and the *brief_date* (the day
-    the brief is read, ``YYYY-MM-DD``; set once by the caller) so the writers can state
-    event dates relative to it. Only articles that feed the briefing are looked up.
+    Each copy also carries its extraction's ``event_date`` and ``qualified_numbers``, and
+    the *brief_date* (the day the brief is read, ``YYYY-MM-DD``; set once by the caller) so
+    the writers can state event dates relative to it. Only articles that feed the briefing
+    are looked up.
     """
     ids = [a["id"] for a in _briefing_articles(articles)]
     details = db.get_extraction_details(ids)
     attribution = db.get_extraction_attribution(ids)
     event_dates = db.get_extraction_event_dates(ids)
+    qualified = db.get_extraction_qualified_numbers(ids)
     return [
         {
             **a,
             "details": details.get(a["id"], []),
             **attribution.get(a["id"], {}),
+            "qualified_numbers": qualified.get(a["id"], []),
             "event_date": event_dates.get(a["id"]),
             "brief_date": brief_date,
         }
@@ -735,6 +808,24 @@ def _apply_filler(
     return text if validator.mode == "warn" else result.text
 
 
+def _apply_qualifiers(text: str, cited: list[dict], validator: ValidatorRun) -> str:
+    """*text* without sentences that use a qualified number without its condition.
+
+    ``QUALIFIER_CHECK=warn`` (or ``VALIDATOR_MODE=warn``) logs and keeps them; ``off``
+    skips the check.
+    """
+    if validator.qualifier_mode == "off":
+        return text
+    result = validate_qualifiers(text, cited)
+    warn = validator.mode == "warn" or validator.qualifier_mode == "warn"
+    for sentence, miss in result.dropped:
+        if warn:
+            logger.warning("Qualifier check (%s) kept in briefing: %s", miss, sentence)
+        else:
+            logger.info("Qualifier check (%s) dropped briefing sentence: %s", miss, sentence)
+    return text if warn else result.text
+
+
 def validate_briefing(
     rendered: str,
     segment_map_json: str | None,
@@ -780,6 +871,8 @@ def validate_briefing(
                 validator,
                 [by_id[i] for i in cited if i in by_id],
             )
+        if text:
+            text = _apply_qualifiers(text, [by_id[i] for i in cited if i in by_id], validator)
         if text:
             kept.append({**seg, "text": text})
     if not kept:
@@ -846,10 +939,30 @@ def _warn_if_prompt_truncated(data: dict, num_ctx: int, num_predict: int) -> Non
         )
 
 
+def _briefing_budget(config: OllamaConfig) -> int:
+    """Input tokens a briefing or local section prompt may use."""
+    return config.briefing_num_ctx - BRIEFING_NUM_PREDICT
+
+
+def _fit_briefing(
+    config: OllamaConfig, articles: list[dict], interests: Interests | None, label: str
+) -> list[dict]:
+    """*articles* (briefing articles) that fit one briefing prompt; see ``budget.py``."""
+    return fit_articles(
+        articles,
+        lambda arts: _build_briefing_prompt(_briefing_summaries(arts)),
+        budget=_briefing_budget(config),
+        chars_per_token=config.chars_per_token,
+        interests=interests,
+        label=label,
+    )
+
+
 async def generate_daily_briefing(
     db: Database,
     config: OllamaConfig,
     validator: ValidatorRun | None = None,
+    interests: Interests | None = None,
 ) -> str | None:
     """Generate a combined daily briefing from today's article summaries.
 
@@ -865,6 +978,10 @@ async def generate_daily_briefing(
 
     With a *validator*, each segment is ground-checked before saving (see
     ``validate_briefing``); if nothing survives no briefing is saved.
+
+    *interests* order the prompt's categories (``order_by_interest``; no keywords keeps
+    today's order) and decide which articles leave the prompt when it is over
+    ``BRIEFING_NUM_CTX`` minus the output allowance. Validation uses only the articles sent.
     """
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -874,6 +991,11 @@ async def generate_daily_briefing(
         return existing["content"]
 
     articles = with_details(db, db.get_todays_articles(), today)
+    by_category: dict[str, list[dict]] = {}
+    for article in _briefing_articles(articles):
+        by_category.setdefault(article.get("category", "General"), []).append(article)
+    articles = [a for arts in order_by_interest(by_category, interests).values() for a in arts]
+    articles = _fit_briefing(config, articles, interests, "Whole brief")
     summaries_by_category = _briefing_summaries(articles)
 
     if not summaries_by_category:
@@ -905,7 +1027,7 @@ async def generate_daily_briefing(
                     "options": {
                         "temperature": 0.5,
                         "top_p": 0.9,
-                        "num_predict": 1500,
+                        "num_predict": BRIEFING_NUM_PREDICT,
                         # Without an explicit window Ollama uses its small default and
                         # silently drops the start of a long prompt (most articles).
                         "num_ctx": config.briefing_num_ctx,
@@ -916,7 +1038,7 @@ async def generate_daily_briefing(
             resp.raise_for_status()
             data = resp.json()
             raw = data.get("response", "").strip()
-            _warn_if_prompt_truncated(data, config.briefing_num_ctx, 1500)
+            _warn_if_prompt_truncated(data, config.briefing_num_ctx, BRIEFING_NUM_PREDICT)
 
             if not raw:
                 logger.warning("Empty briefing response from Ollama")
@@ -943,6 +1065,7 @@ async def generate_section_local(
     section: str,
     articles: list[dict],
     validator: ValidatorRun | None = None,
+    interests: Interests | None = None,
 ) -> list[dict] | None:
     """Write one reader section with the local model (the claude writer's fallback).
 
@@ -951,11 +1074,15 @@ async def generate_section_local(
     ``validate_briefing``. Returns the surviving segments (``topic``, ``text``,
     ``source_article_ids``), or None if Ollama is unavailable, the call fails or nothing
     survives validation. Saves nothing.
+
+    Over ``BRIEFING_NUM_CTX`` minus the output allowance, the lowest-*interests* articles
+    are left out of the prompt and out of validation (``budget.py``).
     """
-    pairs = _briefing_summaries(articles).get(section)
-    if not pairs:
+    articles = [a for a in _briefing_articles(articles) if a.get("category", "General") == section]
+    if not articles:
         return None
-    prompt = _build_briefing_prompt({section: pairs})
+    articles = _fit_briefing(config, articles, interests, f"Section {section!r} (local)")
+    prompt = _build_briefing_prompt({section: _briefing_summaries(articles)[section]})
     async with make_client() as client:
         if not await check_ollama_available(client, config):
             logger.warning("Section %r: local fallback skipped, Ollama not available", section)
@@ -972,7 +1099,7 @@ async def generate_section_local(
                     "options": {
                         "temperature": 0.5,
                         "top_p": 0.9,
-                        "num_predict": 1500,
+                        "num_predict": BRIEFING_NUM_PREDICT,
                         "num_ctx": config.briefing_num_ctx,
                     },
                 },

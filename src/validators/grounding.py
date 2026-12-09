@@ -220,6 +220,8 @@ class ValidatorRun:
 
     mode: str = "enforce"
     allowlist: Collection[str] = ()
+    # QUALIFIER_CHECK; applies only while ``mode`` is not "off" (see validators/qualifiers.py).
+    qualifier_mode: str = "enforce"
     phrases: Collection[str] = ()
     checked: int = 0
     dropped: dict[str, int] = field(default_factory=lambda: dict.fromkeys(REASONS, 0))
@@ -227,10 +229,12 @@ class ValidatorRun:
     @classmethod
     def from_config(cls, config) -> ValidatorRun:
         mode = config.validator_mode
+        qualifier_mode = getattr(config, "qualifier_check", "enforce")
         if mode == "off":
-            return cls(mode=mode)
+            return cls(mode=mode, qualifier_mode=qualifier_mode)
         return cls(
             mode=mode,
+            qualifier_mode=qualifier_mode,
             allowlist=load_name_allowlist(),
             phrases=load_banned_phrases(overlay=config.banned_overlay),
         )

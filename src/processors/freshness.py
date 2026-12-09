@@ -8,6 +8,7 @@ Future-dated facts (upcoming hearings, launches) and facts without a date are ke
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -15,10 +16,10 @@ logger = logging.getLogger(__name__)
 
 
 def is_active_story(article: dict[str, Any]) -> bool:
-    """Whether *article* belongs to a story still in the news, whatever its age.
+    """The default hook: no article belongs to an active story.
 
-    Facts it accepts are kept regardless of ``event_date``. Always False until the
-    ``story-threads`` feature supplies the story matching.
+    The pipeline passes its own hook to :func:`is_fresh` (``active_story``), answered by
+    the story matcher (``src/stories/match.py``) for stale facts only.
     """
     return False
 
@@ -75,26 +76,35 @@ def relative_when(event_date: Any, brief_date: Any) -> str | None:
     return f"{iso} ({-delta} days ago)" if delta < 0 else f"{iso} (in {delta} days)"
 
 
+def is_stale(extraction: dict[str, Any], *, freshness_days: int, today: date | None = None) -> bool:
+    """True if ``event_date`` is more than *freshness_days* days before *today* (UTC)."""
+    event = _parse_event_date(extraction.get("event_date"))
+    if event is None:
+        return False
+    today = today or datetime.now(timezone.utc).date()
+    return event < today - timedelta(days=freshness_days)
+
+
 def is_fresh(
     extraction: dict[str, Any],
     article: dict[str, Any],
     *,
     freshness_days: int,
     today: date | None = None,
+    active_story: Callable[[dict[str, Any]], bool] | None = None,
 ) -> bool:
     """True if the fact should be kept.
 
     Stale means ``event_date`` is more than *freshness_days* days before *today* (UTC
     today by default). A missing or unparseable date, a future date, or an article the
-    ``is_active_story`` hook accepts is kept.
+    *active_story* hook accepts (default :func:`is_active_story`) is kept. The hook is
+    consulted for stale facts only.
     """
+    if not is_stale(extraction, freshness_days=freshness_days, today=today):
+        return True
     event = _parse_event_date(extraction.get("event_date"))
-    if event is None:
-        return True
-    today = today or datetime.now(timezone.utc).date()
-    if event >= today - timedelta(days=freshness_days):
-        return True
-    if is_active_story(article):
+    assert event is not None
+    if (active_story or is_active_story)(article):
         return True
     logger.info(
         "Dropping stale fact (event %s, more than %d days old): %s",

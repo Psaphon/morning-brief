@@ -98,8 +98,6 @@ def _filing_facts_config() -> FilingFactsConfig:
 
 @dataclass
 class APIKeys:
-    finnhub: str = ""
-    fred: str = ""
     coingecko: str = ""
     etherscan: str = ""
     sendgrid: str = ""
@@ -117,9 +115,76 @@ class WriterConfig:
     max_drop_share: float = 0.3
     timeout_s: float = 120.0
     monthly_cap_usd: float = 10.0
+    # Estimated input tokens (system text, instructions and articles; CHARS_PER_TOKEN) a
+    # writer request may send. Over it, the lowest-interest articles leave that request.
+    max_input_tokens: int = 12000
     # Prices are host config, not repo facts: unset means the claude writer refuses to run.
     price_in_per_mtok: float | None = None
     price_out_per_mtok: float | None = None
+
+
+DEFAULT_STORY_SECTIONS = ("world-news", "us-politics", "crypto")
+
+
+@dataclass
+class StoryConfig:
+    """Story threads (``STORY_*`` env vars); see ``src/stories/``."""
+
+    enabled: bool = True
+    sections: tuple[str, ...] = DEFAULT_STORY_SECTIONS  # section ids that may start stories
+    new_per_day: int = 2
+    max_calls: int = 5  # Claude story calls per run
+    dormant_days: int = 10
+    close_days: int = 60  # days dormant before a story closes
+    max_confirms: int = 20  # local-model yes/no calls per run
+
+
+def _int_env(name: str, default: int, minimum: int = 0) -> int:
+    """An int setting; unset or unparseable gives *default* (warning), clamped to *minimum*."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("%s is not an integer; using %d", name, default)
+        return default
+    return max(minimum, value)
+
+
+def _story_config() -> StoryConfig:
+    d = StoryConfig()
+    raw_sections = os.environ.get("STORY_SECTIONS", "")
+    sections = tuple(s.strip() for s in raw_sections.split(",") if s.strip())
+    return StoryConfig(
+        enabled=os.environ.get("STORY_THREADS_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
+        sections=sections or d.sections,
+        new_per_day=_int_env("STORY_NEW_PER_DAY", d.new_per_day),
+        max_calls=_int_env("STORY_MAX_CALLS", d.max_calls),
+        dormant_days=_int_env("STORY_DORMANT_DAYS", d.dormant_days, minimum=1),
+        close_days=_int_env("STORY_CLOSE_DAYS", d.close_days, minimum=1),
+        max_confirms=_int_env("STORY_MAX_CONFIRMS", d.max_confirms),
+    )
+
+
+@dataclass
+class ArtConfig:
+    """Art of the day (``ART_*`` env vars); see ``src/art/``."""
+
+    enabled: bool = True
+    max_edge: int = 1200  # long edge of the hosted image, px
+    max_kb: int = 200  # size cap of the hosted image, KB
+
+
+def _art_config() -> ArtConfig:
+    d = ArtConfig()
+    return ArtConfig(
+        enabled=os.environ.get("ART_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
+        max_edge=_int_env("ART_MAX_EDGE", d.max_edge, minimum=200),
+        max_kb=_int_env("ART_MAX_KB", d.max_kb, minimum=20),
+    )
 
 
 @dataclass
@@ -131,6 +196,8 @@ class Config:
     database_path: Path = Path("data/morning_brief.db")
     feeds_path: Path = Path("docs/FEEDS.md")
     deploy_enabled: bool = False
+    # Economy at a glance (src/economy/): public U.S. government data, no key.
+    economy_enabled: bool = True
     deploy_branch: str = "gh-pages"
     dashboard_hmac_key: str = ""
     signals_enabled: bool = False
@@ -139,12 +206,28 @@ class Config:
     freshness_days: int = 4
     min_body_words: int = 150
     headlines_list: bool = True
+    # SECTION_ORDER: "fixed" (config/sections.toml order) or "interest" (interest score).
+    section_order: str = "fixed"
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
+    # QUALIFIER_CHECK: what a number used without its condition does (validators/qualifiers.py).
+    qualifier_check: str = "enforce"
     banned_overlay: Path | None = None
     reader_max_per_category: int = 15
     reader_max_total: int = 120
     reading_count: int = 6
+    dates_ahead_days: int = 30  # DATES_AHEAD_DAYS; 0 turns the list off
+    page_max_kb: int = 1024  # PAGE_MAX_KB: page, fonts and art; over it logs a warning
+    research_url: str = ""  # RESEARCH_URL: follow-up actions; empty is /api/research
+    dates_ahead_max: int = 10  # DATES_AHEAD_MAX: entries shown
+    # For the stack (src/fetchers/releases.py): repo list, and lines shown (0 turns it off)
+    stack_releases_file: Path = Path("config/stack-releases.toml")
+    stack_releases_max: int = 8
+    # Flags for a downstream triage tool (processors/flags.py): the shared directory
+    # (MORNING_BRIEF_LINK_DIR; unset means no link-directory files and no flag output)
+    # and the most flags written per run (FLAGS_PER_RUN; 0 turns flagging off).
+    link_dir: Path | None = None
+    flags_per_run: int = 5
     run_deadline_minutes: int = 60
     post_group_hours: int = 12
     contact_email: str = ""
@@ -160,6 +243,8 @@ class Config:
     backfill_window_utc: str = "05:00-07:45"
     filings_history_path: Path = Path("data/filings-history.jsonl")
     filing_facts: FilingFactsConfig = field(default_factory=FilingFactsConfig)
+    stories: StoryConfig = field(default_factory=StoryConfig)
+    art: ArtConfig = field(default_factory=ArtConfig)
 
 
 def contact_from_env() -> tuple[str, str]:
@@ -208,6 +293,15 @@ def _validator_mode() -> str:
     return raw
 
 
+def _qualifier_check() -> str:
+    """QUALIFIER_CHECK: enforce (default), warn or off; anything else falls back to enforce."""
+    raw = os.environ.get("QUALIFIER_CHECK", "enforce").strip().lower() or "enforce"
+    if raw not in VALIDATOR_MODES:
+        logger.warning("Unknown QUALIFIER_CHECK %r; using 'enforce'", raw)
+        return "enforce"
+    return raw
+
+
 def _writer_mode() -> str:
     """SUMMARY_WRITER: local (default) or claude; anything else falls back to local."""
     raw = os.environ.get("SUMMARY_WRITER", "local").strip().lower() or "local"
@@ -242,6 +336,7 @@ def _writer_config() -> WriterConfig:
         monthly_cap_usd=float(os.environ.get("WRITER_MONTHLY_CAP_USD", defaults.monthly_cap_usd)),
         price_in_per_mtok=_optional_float("WRITER_PRICE_IN_PER_MTOK"),
         price_out_per_mtok=_optional_float("WRITER_PRICE_OUT_PER_MTOK"),
+        max_input_tokens=_int_env("WRITER_MAX_INPUT_TOKENS", defaults.max_input_tokens, 1),
     )
 
 
@@ -261,8 +356,6 @@ def load_config() -> Config:
         ),
         writer=_writer_config(),
         api_keys=APIKeys(
-            finnhub=os.environ.get("FINNHUB_API_KEY", ""),
-            fred=os.environ.get("FRED_API_KEY", ""),
             coingecko=os.environ.get("COINGECKO_API_KEY", ""),
             etherscan=os.environ.get("ETHERSCAN_API_KEY", ""),
             sendgrid=os.environ.get("SENDGRID_API_KEY", ""),
@@ -270,6 +363,8 @@ def load_config() -> Config:
         output_dir=Path(os.environ.get("OUTPUT_DIR", "data/output")),
         database_path=Path(os.environ.get("DATABASE_PATH", "data/morning_brief.db")),
         deploy_enabled=os.environ.get("DEPLOY_ENABLED", "").lower() in ("1", "true", "yes"),
+        economy_enabled=os.environ.get("ECONOMY_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
         deploy_branch=os.environ.get("DEPLOY_BRANCH", "gh-pages"),
         dashboard_hmac_key=os.environ.get("DASHBOARD_HMAC_KEY", ""),
         signals_enabled=os.environ.get("SIGNALS_ENABLED", "").lower() in ("1", "true", "yes"),
@@ -279,12 +374,26 @@ def load_config() -> Config:
         min_body_words=min_body_words(),
         headlines_list=os.environ.get("HEADLINES_LIST", "true").strip().lower()
         not in ("0", "false", "no", "off"),
+        section_order="interest"
+        if os.environ.get("SECTION_ORDER", "").strip().lower() == "interest"
+        else "fixed",
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
+        qualifier_check=_qualifier_check(),
         banned_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_BANNED_OVERLAY")) else None,
         reader_max_per_category=int(os.environ.get("READER_MAX_PER_CATEGORY", "15")),
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),
         reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
+        dates_ahead_days=_int_env("DATES_AHEAD_DAYS", 30),
+        page_max_kb=_int_env("PAGE_MAX_KB", 1024, 1),
+        research_url=os.environ.get("RESEARCH_URL", "").strip(),
+        dates_ahead_max=_int_env("DATES_AHEAD_MAX", 10),
+        stack_releases_file=Path(
+            os.environ.get("STACK_RELEASES_FILE", "").strip() or "config/stack-releases.toml"
+        ),
+        stack_releases_max=_int_env("STACK_RELEASES_MAX", 8),
+        link_dir=Path(v) if (v := os.environ.get("MORNING_BRIEF_LINK_DIR", "").strip()) else None,
+        flags_per_run=_int_env("FLAGS_PER_RUN", 5),
         run_deadline_minutes=int(os.environ.get("RUN_DEADLINE_MINUTES", "60")),
         post_group_hours=int(os.environ.get("POST_GROUP_HOURS", "12")),
         contact_email=contact_from_env()[0],
@@ -302,4 +411,6 @@ def load_config() -> Config:
         if (v := os.environ.get("FILINGS_HISTORY_PATH", "").strip())
         else Path(os.environ.get("SIGNALS_DIR", "data/signals")).parent / "filings-history.jsonl",
         filing_facts=_filing_facts_config(),
+        stories=_story_config(),
+        art=_art_config(),
     )

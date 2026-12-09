@@ -1,0 +1,18 @@
+{
+  "id": 5,
+  "title": "Brightwater schools budget grows",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "The Brightwater School District expects enrollment to reach an estimated 22,500 students by autumn. The district employs 1,940 teachers. It opened 3 new schools and spent $12.7 million on buses. Its budget is $610 million.",
+  "planted": [
+    {
+      "number": "22,500 students",
+      "qualifier": "an estimated"
+    }
+  ],
+  "plain": [
+    "1,940 teachers",
+    "$12.7 million",
+    "$610 million"
+  ]
+}

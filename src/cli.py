@@ -26,6 +26,33 @@ def cli() -> None:
     )
 
 
+def _economy_from_db(config, db):
+    """The economy block from stored observations (no fetch); None when off or thin."""
+    if not config.economy_enabled:
+        return None
+    from datetime import datetime, timezone
+
+    from .economy.run import build_from_db
+
+    return build_from_db(db, datetime.now(timezone.utc).date())
+
+
+def _reader_articles(config, db) -> list[dict]:
+    """Today's articles as the pipeline shows them: reader lane, routed to sections.
+
+    Routing keeps the Reading list and sections with ``into`` (art) out of the
+    headline groups. Without a usable section list, the reader lane unrouted.
+    """
+    from .processors.lanes import ReaderLaneDB, load_lanes_for_run, load_sections
+
+    try:
+        sections = load_sections()
+    except (OSError, ValueError):
+        sections = None
+    lanes = load_lanes_for_run(config.feeds_overlay)
+    return ReaderLaneDB(db, lanes, sections).get_todays_articles()
+
+
 @cli.command()
 def run() -> None:
     """Run the full pipeline (fetch, process, summarize)."""
@@ -54,12 +81,13 @@ def dashboard(output: str | None) -> None:
 
     try:
         db.connect()
-        articles = db.get_todays_articles()
+        articles = _reader_articles(config, db)
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
-        artworks = db.get_todays_artwork()
+        art = db.get_todays_art()
+        economy = _economy_from_db(config, db)
 
-        if not articles and not market_data:
+        if not articles and not market_data and not economy:
             click.echo("No data found. Run the pipeline first: python -m src.main")
             sys.exit(1)
 
@@ -72,14 +100,17 @@ def dashboard(output: str | None) -> None:
         render_dashboard(
             articles=articles,
             market_data=market_data,
+            economy=economy,
             health_checks=health_checks,
-            artworks=artworks,
+            art=art,
             briefing=briefing,
             briefing_segments=briefing_segments,
             output_path=output_path,
             hmac_key=config.dashboard_hmac_key,
             brief_id=today_str,
             contact_email=config.contact_email,
+            page_max_kb=config.page_max_kb,
+            research_url=config.research_url,
         )
         click.echo(f"Dashboard written to {output_path} ({len(articles)} articles)")
 
@@ -98,20 +129,22 @@ def view(limit: int) -> None:
 
     try:
         db.connect()
-        articles = db.get_todays_articles()
+        articles = _reader_articles(config, db)
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
-        artworks = db.get_todays_artwork()
+        art = db.get_todays_art()
+        economy = _economy_from_db(config, db)
 
-        if not articles and not market_data:
+        if not articles and not market_data and not economy:
             click.echo("No data found. Run the pipeline first: python -m src.main")
             sys.exit(1)
 
         render_terminal(
             articles=articles,
             market_data=market_data,
+            economy=economy,
             health_checks=health_checks,
-            artworks=artworks,
+            art=art,
             max_articles_per_category=limit,
         )
 
@@ -216,24 +249,58 @@ def _check_date(ctx: click.Context, param: click.Parameter, value: str | None) -
 
 
 @cli.command()
-@click.option("--model", required=True, help="Local Ollama model to score, e.g. gemma4:e4b")
+@click.option("--model", help="Local Ollama model to score, e.g. gemma4:e4b")
 @click.option("--date", "date", callback=_check_date, help="UTC date to score (default: today)")
-def bakeoff(model: str, date: str) -> None:
+@click.option(
+    "--qualifiers",
+    is_flag=True,
+    help="Score qualifier capture of the extraction on the fixture articles instead.",
+)
+@click.option(
+    "--fixtures",
+    type=click.Path(exists=True, file_okay=False),
+    help="Qualifier fixture directory (default: tests/fixtures/v2/qualifiers).",
+)
+def bakeoff(model: str | None, date: str, qualifiers: bool, fixtures: str | None) -> None:
     """Score a local model's section writing against the day's stored Claude sections.
 
     Reruns each section on MODEL with the same input, citation format and chunk validator
     as the Claude writer. Publishes nothing, saves no briefing and makes no Claude API call.
+
+    With --qualifiers, runs the real extraction (MODEL, default OLLAMA_MODEL) on the
+    synthetic fixture articles and prints its qualifier capture and precision next to a
+    control arm that returns each article's own sentences. --date is not used.
     """
     import asyncio
     from pathlib import Path
 
+    from .processors.interest import load_interests
     from .summarizers.bakeoff import BakeoffError, format_table, run_bakeoff, write_report
 
     config = load_config()
+    if qualifiers:
+        from .summarizers.bakeoff import (
+            QUALIFIER_FIXTURES,
+            format_qualifier_table,
+            run_qualifier_bakeoff,
+        )
+
+        directory = Path(fixtures) if fixtures else QUALIFIER_FIXTURES
+        try:
+            report = asyncio.run(
+                run_qualifier_bakeoff(config, model or config.ollama.model, directory)
+            )
+        except BakeoffError as e:
+            click.echo(str(e), err=True)
+            sys.exit(1)
+        click.echo(format_qualifier_table(report))
+        return
+    if not model:
+        raise click.UsageError("Missing option '--model'.")
     db = Database(config.database_path)
     try:
         db.connect()
-        report = asyncio.run(run_bakeoff(db, config, model, date))
+        report = asyncio.run(run_bakeoff(db, config, model, date, load_interests()))
     except BakeoffError as e:
         click.echo(str(e), err=True)
         sys.exit(1)
@@ -393,6 +460,102 @@ def filings_backfill(since: str | None, ignore_window: bool, counts: bool) -> No
         db.close()
     if not summary.outside_window:
         click.echo(summary.line())
+
+
+@cli.group()
+def stories() -> None:
+    """Story threads: list, close, pin and rename persistent stories."""
+
+
+def _utc_today() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _story_db() -> Database:
+    db = Database(load_config().database_path)
+    db.connect()
+    return db
+
+
+def _unknown_story(slug: str) -> click.ClickException:
+    return click.ClickException(f"No story with slug {slug!r} (see `stories list`).")
+
+
+@stories.command("list")
+@click.option("--all", "show_all", is_flag=True, help="Include closed stories.")
+def stories_list(show_all: bool) -> None:
+    """List stories: slug, status, day, items, title (pinned first)."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        statuses = store.STATUSES if show_all else ("active", "dormant")
+        found = store.list_stories(db, statuses)
+        if not found:
+            click.echo("No stories.")
+            return
+        today = _utc_today()
+        for s in found:
+            pin = "*" if s.pinned else " "
+            click.echo(
+                f"{pin} {s.slug:<40} {s.status:<8} {s.section:<12} "
+                f"Day {s.day(today):<4} {s.items:>3} items  {s.title}"
+            )
+    finally:
+        db.close()
+
+
+@stories.command("close")
+@click.argument("slug")
+def stories_close(slug: str) -> None:
+    """Close a story: it is never matched or written again."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        if not store.close(db, slug, _utc_today()):
+            raise _unknown_story(slug)
+        click.echo(f"Closed {slug}.")
+    finally:
+        db.close()
+
+
+@stories.command("pin")
+@click.argument("slug")
+@click.option("--unpin", is_flag=True, help="Remove the pin instead.")
+def stories_pin(slug: str, unpin: bool) -> None:
+    """Pin a story: written first, and never dormant or closed by age."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        if not store.pin(db, slug, _utc_today(), pinned=not unpin):
+            raise _unknown_story(slug)
+        click.echo(f"{'Unpinned' if unpin else 'Pinned'} {slug}.")
+    finally:
+        db.close()
+
+
+@stories.command("rename")
+@click.argument("slug")
+@click.argument("title")
+def stories_rename(slug: str, title: str) -> None:
+    """Change a story's title (the slug stays the same)."""
+    from .stories import store
+
+    db = _story_db()
+    try:
+        try:
+            found = store.rename(db, slug, title)
+        except ValueError as e:
+            raise click.ClickException(str(e)) from None
+        if not found:
+            raise _unknown_story(slug)
+        click.echo(f"Renamed {slug}.")
+    finally:
+        db.close()
 
 
 @cli.command()

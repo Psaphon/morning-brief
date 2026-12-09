@@ -15,6 +15,8 @@ from typing import Any
 BRIEFING_MARKER = "write a structured daily intelligence briefing"
 EXTRACTION_MARKER = "extract the facts from the following news article"
 FILING_MARKER = "extract the reported figures from the following earnings release"
+STORY_CONFIRM_MARKER = "decide whether a news article is part of an ongoing story"
+STORY_GROUP_MARKER = "check whether news articles belong to one developing story"
 CANNED_SUMMARY = "A canned two-sentence summary. It exists only for tests."
 CANNED_DETAIL = "A canned detail sentence."
 MALFORMED_REPLY = '{"what_happened": "cut off mid-'
@@ -86,6 +88,10 @@ class _Handler(BaseHTTPRequestHandler):
         section = re.match(r"Section: (.*)", body.get("prompt", ""))
         if section:  # a bakeoff section request: plain text, keyed by section
             text = self.server.section_replies.get(section.group(1), CANNED_SUMMARY)  # type: ignore[attr-defined]
+        elif STORY_GROUP_MARKER in body.get("prompt", ""):
+            text = json.dumps(self.server.story_group)  # type: ignore[attr-defined]
+        elif STORY_CONFIRM_MARKER in body.get("prompt", ""):
+            text = self.server.story_confirm_reply(body["prompt"])  # type: ignore[attr-defined]
         elif FILING_MARKER in body.get("prompt", ""):
             text = self.server.filing_reply_text(body["prompt"])  # type: ignore[attr-defined]
         elif BRIEFING_MARKER in body.get("prompt", ""):
@@ -115,11 +121,21 @@ class _Server(ThreadingHTTPServer):
         self.ticker_sentiment: Any = None
         # Filing-facts replies: a dict/str, or a callable(prompt) -> dict/str.
         self.filing_reply: Any = {}
+        # Story confirm replies: a bool, or callable(prompt) -> bool or raw str.
+        self.story_confirm: Any = True
+        # New-story check reply.
+        self.story_group: Any = {"same_event": True, "more_coming": True}
+        # Merged into every extraction reply: callable(title) -> dict (or None).
+        self.extraction_extra: Any = None
         self._lock = threading.Lock()
 
     def filing_reply_text(self, prompt: str) -> str:
         reply = self.filing_reply(prompt) if callable(self.filing_reply) else self.filing_reply
         return reply if isinstance(reply, str) else json.dumps(reply)
+
+    def story_confirm_reply(self, prompt: str) -> str:
+        answer = self.story_confirm(prompt) if callable(self.story_confirm) else self.story_confirm
+        return answer if isinstance(answer, str) else json.dumps({"same_story": bool(answer)})
 
     def extraction_reply(self, prompt: str) -> str:
         match = re.search(r"^Article title: (.*)$", prompt, re.MULTILINE)
@@ -135,6 +151,8 @@ class _Server(ThreadingHTTPServer):
             is_roundup=title in self.roundup_titles,
             ungrounded=title in self.ungrounded_titles,
         )
+        if self.extraction_extra is not None:
+            reply.update(self.extraction_extra(title) or {})
         if self.ticker_sentiment is not None:
             sentiment = self.ticker_sentiment
             reply["ticker_sentiment"] = sentiment(title) if callable(sentiment) else sentiment
@@ -180,6 +198,18 @@ class StubOllama:
     def set_ticker_sentiment(self, value: Any) -> None:
         """Add ``ticker_sentiment`` to every extraction reply: a value or ``callable(title)``."""
         self._server.ticker_sentiment = value
+
+    def set_story_group(self, reply: Any) -> None:
+        """Answer new-story checks with *reply* (sent as JSON)."""
+        self._server.story_group = reply
+
+    def set_story_confirm(self, answer: Any) -> None:
+        """Answer story-confirm calls: a bool, or ``callable(prompt)`` -> bool or raw str."""
+        self._server.story_confirm = answer
+
+    def set_extraction_extra(self, fields: Any) -> None:
+        """Merge ``fields(title)`` (a dict or None) into every extraction reply."""
+        self._server.extraction_extra = fields
 
     def malformed_next(self, n: int) -> None:
         """Return malformed JSON for the next *n* extraction calls."""

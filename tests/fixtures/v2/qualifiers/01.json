@@ -1,0 +1,18 @@
+{
+  "id": 1,
+  "title": "Port Vela council weighs pier repair",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "The Port Vela city council met on Tuesday to discuss the north pier. The repair would cost $3.4 million if approved by the state harbor board. The pier carried 2,150 vehicles a day before it closed. Engineers inspected 340 pilings in March. The city already holds $920,000 in its harbor fund.",
+  "planted": [
+    {
+      "number": "$3.4 million",
+      "qualifier": "if approved"
+    }
+  ],
+  "plain": [
+    "2,150 vehicles",
+    "340 pilings",
+    "$920,000"
+  ]
+}

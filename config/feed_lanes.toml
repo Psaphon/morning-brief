@@ -10,6 +10,10 @@
 # call, posts grouped per author within POST_GROUP_HOURS, and without explicit lanes the
 # feed is reader-only. newsletter: Substack/Ghost; uses the feed's full content when it
 # has at least AUDIT_MIN_WORDS words, else behaves like an article.
+#
+# max_age_days (optional, this file only): leave out entries older than that, and undated
+# ones. For feeds that list years of posts: an article counts as today's when it is first
+# stored, so without it a new feed's whole backlog would arrive as news.
 
 default = ["reader", "signals"]
 
@@ -79,15 +83,28 @@ lanes = ["reader", "signals"]
 [feeds."Changelog"]
 lanes = ["reader", "signals"]
 
-[feeds."Hyperallergic"]
-# URL fixed after the source audit; reader-only so signals input is unchanged.
+# Stack blogs (stack-feeds): reader-only, so signals input is unchanged.
+
+[feeds."Cloudflare Blog"]
 lanes = ["reader"]
+max_age_days = 3
+
+[feeds."Ollama Blog"]
+lanes = ["reader"]
+max_age_days = 3
+
+# Art feeds: art news is retired (art-of-the-day), so they feed the Reading list
+# instead of the reader; their signals lane is unchanged.
+
+[feeds."Hyperallergic"]
+# URL fixed after the source audit; no signals lane, as before.
+lanes = ["reading"]
 
 [feeds."This is Colossal"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."Contemporary Art Daily"]
-lanes = ["reader", "signals"]
+lanes = ["reading", "signals"]
 
 [feeds."Artnet News"]
 # Feed fetches, article pages do not (source audit): headlines stay in signals, reader-only coverage comes from other feeds.

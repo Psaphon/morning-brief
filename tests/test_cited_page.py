@@ -92,8 +92,9 @@ def test_rendered_html():
     assert "local fallback" in html  # in the JSON blob
     cited = json.loads(re.search(r'id="cited-data">(.*?)</script>', html, re.DOTALL).group(1))
     assert [c["writer"] for c in cited].count("local fallback") == 1
-    assert html.count("Sources (") == 1  # JS template literal; DOM built client-side
-    assert "createElement('details')" in html
+    # Each section's source list is rendered on the server (visual-v2).
+    assert html.count('<details class="sources" open data-noread>') == 2
+    assert "<summary>Sources (3)</summary>" in html and "<summary>Sources (2)</summary>" in html
 
 
 def test_old_shape_segments_unchanged():

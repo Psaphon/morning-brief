@@ -86,3 +86,67 @@ def test_builds_and_returns_the_pipeline_exit_code(tmp_path: Path) -> None:
 def test_scripts_are_executable(name: str) -> None:
     # systemd execs ExecStart directly; a missing +x bit fails the unit at 04:15.
     assert os.access(PROJECT_ROOT / "scripts" / name, os.X_OK)
+
+
+# --- Compose files: credentials and the link directory (radar-flags) -----------------
+
+BASE = "ARGS=compose up --build"
+CREDS = "-f docker-compose.credentials.yml"
+LINK = "-f docker-compose.link.yml"
+
+
+def _setup(tmp_path: Path, *, credential: bool, link: bool) -> dict[str, str]:
+    env = {"FAKE_SECURITY_OPTIONS": "[]"}
+    if credential:
+        creds = tmp_path / "creds"
+        creds.mkdir()
+        (creds / "anthropic_api_key").write_text("fictional-key")
+        env["CREDENTIALS_DIRECTORY"] = str(creds)
+    if link:
+        shared = tmp_path / "shared"
+        (shared / "interests").mkdir(parents=True)
+        (shared / "flags").mkdir()
+        env["MORNING_BRIEF_LINK_DIR"] = str(shared)
+    return env
+
+
+@pytest.mark.parametrize(
+    ("credential", "link", "expected"),
+    [
+        (False, False, BASE),
+        (True, False, f"ARGS=compose -f docker-compose.yml {CREDS} up --build"),
+        (False, True, f"ARGS=compose -f docker-compose.yml {LINK} up --build"),
+        (True, True, f"ARGS=compose -f docker-compose.yml {CREDS} {LINK} up --build"),
+    ],
+)
+def test_compose_files_for_credential_and_link_dir(
+    tmp_path: Path, credential: bool, link: bool, expected: str
+) -> None:
+    result = _run(tmp_path, **_setup(tmp_path, credential=credential, link=link))
+    assert result.returncode == 0, result.stderr
+    assert expected in result.stdout
+
+
+@pytest.mark.parametrize("missing", ["interests", "flags"])
+def test_link_dir_needs_both_subdirectories(tmp_path: Path, missing: str) -> None:
+    env = _setup(tmp_path, credential=False, link=True)
+    (Path(env["MORNING_BRIEF_LINK_DIR"]) / missing).rmdir()
+    out = _run(tmp_path, **env).stdout
+    assert BASE in out and LINK not in out
+
+
+def test_link_dir_that_does_not_exist_changes_nothing(tmp_path: Path) -> None:
+    out = _run(tmp_path, FAKE_SECURITY_OPTIONS="[]", MORNING_BRIEF_LINK_DIR=str(tmp_path / "x"))
+    assert BASE in out.stdout
+
+
+def test_link_override_mounts_only_the_two_subdirectories() -> None:
+    import yaml
+
+    data = yaml.safe_load((PROJECT_ROOT / "docker-compose.link.yml").read_text())
+    svc = data["services"]["morning-brief"]
+    assert svc["volumes"] == [
+        "${MORNING_BRIEF_LINK_DIR}/interests:/app/link/interests:ro",
+        "${MORNING_BRIEF_LINK_DIR}/flags:/app/link/flags",
+    ]
+    assert svc["environment"] == ["MORNING_BRIEF_LINK_DIR=/app/link"]

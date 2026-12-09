@@ -15,20 +15,23 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .config import load_config
 from .db import Database
+from .economy.run import EconomyRun, run_economy
 from .fetchers.art import fetch_daily_artwork
 from .fetchers.crypto import fetch_all_crypto
-from .fetchers.financial import fetch_all_financial
+from .fetchers.releases import ReleasesRun, RepoResult
 from .fetchers.rss import fetch_all_feeds
 from .http import make_client
+from .processors.dates_ahead import DatesAheadRun, update_and_load
 from .processors.dedup import deduplicate
 from .processors.dedupe import find_duplicates
 from .processors.extractor import extract_articles
-from .processors.freshness import exclude_teasers, is_fresh, lacks_event_date
+from .processors.flags import FlagRun, load_flag_files, run_flags, with_flag_labels
+from .processors.freshness import exclude_teasers, is_fresh, is_stale, lacks_event_date
 from .processors.interest import filter_by_feed_minimum, load_interests
 from .processors.lanes import (
     ReaderLaneDB,
@@ -41,6 +44,7 @@ from .processors.posts import group_posts
 from .processors.reading import build_pool, build_reading
 from .publishers.html import render_dashboard
 from .publishers.terminal import render_terminal
+from .stories.store import StoryPlan, StoryRun
 from .summarizers.claude_writer import WriterRun
 from .summarizers.local import (
     extract_post,
@@ -193,6 +197,172 @@ async def _build_reading(config, reader_db, todays: list[dict], lanes, interests
         return []
 
 
+def _load_story_matcher(config, db, today: str):
+    """Story lifecycle for *today*, then a matcher over the open stories; None if off.
+
+    Never raises: on any error the run continues as if the feature were off.
+    """
+    if not config.stories.enabled:
+        return None
+    try:
+        from .stories import store
+        from .stories.match import StoryMatcher
+
+        cfg = config.stories
+        store.update_lifecycle(db, today, cfg.dormant_days, cfg.close_days)
+        return StoryMatcher.load(db, config)
+    except Exception:
+        logger.exception("Story threads unavailable this run; brief continues without them")
+        return None
+
+
+async def _stale_story_ids(config, matcher, results, by_id, sections) -> set[int]:
+    """Ids of today's stale facts that match an active story (the freshness hook).
+
+    Only stale extractions are looked at; with no active story no model call is made.
+    Never raises.
+    """
+    if matcher is None or not matcher.has_active:
+        return set()
+    try:
+        from .stories.match import section_id, stale_story_matches
+
+        stale = []
+        for result in results:
+            extraction = result.extraction if result.success else None
+            if not extraction or not is_stale(extraction, freshness_days=config.freshness_days):
+                continue
+            article = by_id[result.article_id]
+            sid = extraction.get("section")
+            if sections is None or sid not in sections.names:
+                sid = section_id(article.get("category"), sections)
+            elif sid is not None:
+                sid = sections.resolve(sid)  # art's articles belong to Reading
+            stale.append(
+                {
+                    "id": result.article_id,
+                    "title": article.get("title", ""),
+                    "summary": extraction.get("what_happened", ""),
+                    "topic_keys": extraction.get("topic_keys") or [],
+                    "_section": sid,
+                }
+            )
+        return await stale_story_matches(matcher, stale)
+    except Exception:
+        logger.exception("Story freshness hook failed; stale facts are dropped as usual")
+        return set()
+
+
+async def _prepare_stories(
+    config, reader_db, matcher, sections, today: str, run: StoryRun
+) -> StoryPlan | None:
+    """Match today's articles to stories and create new ones; None if off or on error."""
+    if matcher is None:
+        return None
+    try:
+        from .stories.match import prepare_stories
+
+        return await prepare_stories(reader_db, config, matcher, sections, today, run)
+    except Exception:
+        logger.exception("Story matching failed; brief continues without stories")
+        return None
+
+
+async def _daily_art(config, db, today: str, writer_run: WriterRun, validator):
+    """Today's art block (or None) and its report; never raises (see ``src/art/daily.py``).
+
+    The plain fetcher is passed from this module so tests can stub the museum fetch.
+    """
+    from .art.daily import ArtRun, build_daily_art
+
+    try:
+        return await build_daily_art(
+            config,
+            db,
+            today,
+            plain_fetcher=fetch_daily_artwork,
+            writer_run=writer_run,
+            validator=validator,
+        )
+    except Exception:
+        logger.exception("Art of the day failed; the page is built without art")
+        return None, ArtRun(reason="error")
+
+
+def _dates_ahead(config, db, candidates, sections, lanes, today: str, run: DatesAheadRun):
+    """The Dates ahead entries to show (stored, pruned and loaded); [] if off or on error.
+
+    No model calls. Never raises: on any error the page is built without the list.
+    """
+    try:
+        return update_and_load(
+            db,
+            candidates,
+            date.fromisoformat(today),
+            days=config.dates_ahead_days,
+            limit=config.dates_ahead_max,
+            sections=sections,
+            lanes=lanes,
+            run=run,
+        )
+    except Exception:
+        logger.exception("Dates ahead failed; the page is built without the list")
+        return []
+
+
+async def _fetch_stack_releases(config, run: ReleasesRun) -> list[RepoResult]:
+    """Stage 1: the stack repos' release feeds; [] when off or on error. Never raises."""
+    if config.stack_releases_max <= 0:
+        return []
+    try:
+        from .fetchers.releases import fetch_releases, load_repos
+
+        specs = load_repos(config.stack_releases_file)
+        run.repos = len(specs)
+        results = await fetch_releases(specs)
+        run.failed = sum(1 for r in results if not r.ok)
+        return results
+    except Exception:
+        logger.exception("Stack releases fetch failed; the page is built without them")
+        return []
+
+
+def _stack_lines(config, db, results, now: datetime, run: ReleasesRun) -> list[dict]:
+    """The For the stack lines (no model calls, state not written); [] on any error."""
+    try:
+        from .fetchers.releases import build
+
+        return build(db, results, now, config.stack_releases_max, run)
+    except Exception:
+        logger.exception("Stack releases failed; the page is built without them")
+        return []
+
+
+def _save_stack_state(db, results, lines: list[dict], now: datetime) -> None:
+    """Record the shown releases; called only after the page is built. Never raises."""
+    if not results:
+        return
+    try:
+        from .fetchers.releases import save_state
+
+        save_state(db, results, lines, now)
+    except Exception:
+        logger.exception("Stack releases state not saved; the next run shows them again")
+
+
+async def _economy(config, db, client, run: EconomyRun):
+    """Economy at a glance from public U.S. government data; None hides it. Never raises."""
+    if not config.economy_enabled:
+        logger.info("Economy block disabled (ECONOMY_ENABLED=false)")
+        return None
+    try:
+        return await run_economy(db, client, datetime.now(timezone.utc).date(), run)
+    except Exception:
+        logger.exception("Economy block failed; the page is built without it")
+        run.failed.append("economy")
+        return None
+
+
 async def run_pipeline() -> None:
     """Execute the full Morning Brief pipeline."""
     config = load_config()
@@ -221,39 +391,25 @@ async def run_pipeline() -> None:
         # Stage 1: Fetch all data sources in parallel
         logger.info("Stage 1: Fetching data sources...")
 
+        stack_run = ReleasesRun()
         async with make_client() as client:
-            rss_task = fetch_all_feeds(config.feeds_path, lanes.extra_feeds, lanes.kinds)
-            financial_task = fetch_all_financial(
-                client,
-                finnhub_key=config.api_keys.finnhub,
-                fred_key=config.api_keys.fred,
+            releases_task = _fetch_stack_releases(config, stack_run)
+            rss_task = fetch_all_feeds(
+                config.feeds_path, lanes.extra_feeds, lanes.kinds, lanes.max_age_days
             )
+            economy_run = EconomyRun()
+            economy_task = _economy(config, db, client, economy_run)
             crypto_task = fetch_all_crypto(
                 client,
                 coingecko_key=config.api_keys.coingecko,
                 etherscan_key=config.api_keys.etherscan,
             )
 
-            art_task = fetch_daily_artwork(client)
-
-            raw_articles, financial_data, crypto_data, artworks = await asyncio.gather(
-                rss_task, financial_task, crypto_task, art_task
+            raw_articles, economy, crypto_data, stack_results = await asyncio.gather(
+                rss_task, economy_task, crypto_task, releases_task
             )
 
         logger.info("Fetched %d raw articles", len(raw_articles))
-
-        # Store financial data
-        for point in financial_data:
-            extra_json = json.dumps(point.extra) if point.extra else None
-            db.insert_market_data(
-                symbol=point.symbol,
-                data_type=point.data_type,
-                value=point.value,
-                change_pct=point.change_pct,
-                extra_json=extra_json,
-            )
-        if financial_data:
-            logger.info("Stored %d financial data points", len(financial_data))
 
         # Store crypto data
         for point in crypto_data:
@@ -268,18 +424,6 @@ async def run_pipeline() -> None:
         if crypto_data:
             logger.info("Stored %d crypto data points", len(crypto_data))
 
-        # Store artwork
-        for artwork in artworks:
-            db.insert_artwork(
-                title=artwork["title"],
-                artist=artwork.get("artist"),
-                date=artwork.get("date"),
-                medium=artwork.get("medium"),
-                image_url=artwork.get("image_url"),
-                source_url=artwork.get("source_url"),
-            )
-        if artworks:
-            logger.info("Stored %d daily artworks", len(artworks))
         timer.lap("fetch")
 
         # Stage 2: Process — extract and deduplicate
@@ -364,6 +508,15 @@ async def run_pipeline() -> None:
         # skipped, nothing selected, a failure here, or a run past its deadline.
         ticker_map = None
         missing_event_dates: list[int] = []  # facts saved with no parseable event_date
+        # Saved extractions with their article (text included), for the Dates ahead list.
+        dates_candidates: list[dict] = []
+        story_day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        story_run = StoryRun()
+        story_matcher = _load_story_matcher(config, db, story_day)
+        # Flag files (processors/flags.py): labels on the page and flags for a downstream
+        # tool. They never change interest scores, selection or what the models see.
+        flag_files = load_flag_files(config.link_dir)
+        flag_run = FlagRun()
         try:
             unsummarized_all = db.get_unsummarized_articles()
             candidates = filter_lane(unsummarized_all, "reader", lanes)
@@ -374,7 +527,7 @@ async def run_pipeline() -> None:
             ]
             # Dedupe before selecting so duplicates never use an LLM call and the
             # freed slot is refilled from the category's next article.
-            interests = load_interests()
+            interests = with_flag_labels(load_interests(), flag_files)
             candidates = filter_by_feed_minimum(candidates, interests)
             duplicates = find_duplicates(candidates, config.dedupe_window_hours)
             db.mark_duplicates(duplicates)
@@ -408,6 +561,7 @@ async def run_pipeline() -> None:
                 )
                 results = post_results + results
                 by_id = {a["id"]: a for a in unsummarized}
+                story_ids = await _stale_story_ids(config, story_matcher, results, by_id, sections)
                 saved = 0
                 for result in results:
                     if result.success and result.extraction:
@@ -442,6 +596,7 @@ async def run_pipeline() -> None:
                             extraction,
                             by_id[result.article_id],
                             freshness_days=config.freshness_days,
+                            active_story=lambda a: a.get("id") in story_ids,
                         ):
                             # Same flag as a failed extraction: out of the briefing, not retried.
                             db.mark_extraction_failed(result.article_id)
@@ -449,6 +604,9 @@ async def run_pipeline() -> None:
                         if lacks_event_date(extraction):
                             missing_event_dates.append(result.article_id)
                         db.save_extraction(result.article_id, extraction, result.model)
+                        dates_candidates.append(
+                            {"article": by_id[result.article_id], "extraction": extraction}
+                        )
                         saved += 1
                     elif result.extraction_failed:
                         db.mark_extraction_failed(result.article_id)
@@ -470,6 +628,7 @@ async def run_pipeline() -> None:
         finally:
             timer.lap("summarize")
             _emit_signals(config, db, todays, lanes, ticker_map, timer)
+            run_flags(config, db, lanes, flag_files, flag_run)  # never raises
 
         # Generate daily briefing (after summarization, before publish).
         # SUMMARY_WRITER=local (default) is the single local briefing; claude writes
@@ -477,7 +636,18 @@ async def run_pipeline() -> None:
         logger.info("Generating daily briefing...")
         reader_db = ReaderLaneDB(db, lanes, sections)  # briefing reads reader-lane articles only
         writer_run = WriterRun()
-        briefing = await write_sections(reader_db, config, validator, writer_run)
+        story_plan = await _prepare_stories(
+            config, reader_db, story_matcher, sections, story_day, story_run
+        )
+        briefing = await write_sections(
+            reader_db,
+            config,
+            validator,
+            writer_run,
+            stories=story_plan,
+            story_run=story_run,
+            interests=interests,
+        )
         if briefing:
             logger.info("Daily briefing ready (%d chars)", len(briefing))
         else:
@@ -492,6 +662,18 @@ async def run_pipeline() -> None:
 
         timer.lap("briefing")
 
+        # Art of the day: themed from the written sections when Claude is available.
+        # Never raises; no art means the page is built without the block.
+        # Its time counts toward the publish stage, so the timing stages are unchanged.
+        daily_art, art_run = await _daily_art(config, db, story_day, writer_run, validator)
+        dates_run = DatesAheadRun()
+        dates_ahead = _dates_ahead(
+            config, db, dates_candidates, sections, lanes, story_day, dates_run
+        )
+        # For the stack: release lines from the feeds fetched in Stage 1 (never articles).
+        stack_now = datetime.now(timezone.utc)
+        stack = _stack_lines(config, db, stack_results, stack_now, stack_run)
+
         # Stage 4: Publish HTML dashboard
         logger.info("Stage 4: Rendering dashboard...")
         todays_all = db.get_todays_articles()
@@ -499,15 +681,16 @@ async def run_pipeline() -> None:
         reading_items = await _build_reading(config, reader_db, todays_all, lanes, interests)
         market = db.get_latest_market_data()
         health = db.get_latest_health_checks()
-        daily_art = db.get_todays_artwork()
 
         output_path = config.output_dir / "dashboard.html"
+        titles = sections.display_titles() if sections is not None else {}
         today_brief_id = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         render_dashboard(
             articles=all_articles,
             market_data=market,
+            economy=economy,
             health_checks=health,
-            artworks=daily_art,
+            art=daily_art,
             briefing=briefing,
             briefing_segments=briefing_segments,
             interests=interests,
@@ -517,16 +700,27 @@ async def run_pipeline() -> None:
             brief_id=today_brief_id,
             contact_email=config.contact_email,
             show_headlines=config.headlines_list,
+            section_titles=titles,
+            dates_ahead=dates_ahead,
+            stack=stack,
+            page_max_kb=config.page_max_kb,
+            research_url=config.research_url,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 
         render_terminal(
             articles=all_articles,
             market_data=market,
+            economy=economy,
             health_checks=health,
-            artworks=daily_art,
+            art=daily_art,
             briefing=briefing,
+            section_titles=titles,
+            dates_ahead=dates_ahead,
+            stack=stack,
         )
+        # Only now that the page is built: a failed run must not lose releases.
+        _save_stack_state(db, stack_results, stack, stack_now)
 
         # Stage 5: Deploy to gh-pages (if enabled)
         if config.deploy_enabled:
@@ -569,6 +763,8 @@ async def run_pipeline() -> None:
             writer_status["writer"] = writer_run.metadata()
         if writer_run.alerts:
             writer_status["alerts"] = writer_run.alerts
+        if config.stories.enabled:
+            writer_status["stories"] = story_run.metadata()
 
         _write_status(
             data_dir,
@@ -579,6 +775,11 @@ async def run_pipeline() -> None:
             validator=validator.metadata(),
             missing_event_date=len(missing_event_dates),
             timing=timing,
+            art=art_run.metadata(),
+            dates_ahead=dates_run.metadata(),
+            releases=stack_run.metadata(),
+            flags=flag_run.metadata(),
+            economy=economy_run.metadata(),
             **writer_status,
         )
 

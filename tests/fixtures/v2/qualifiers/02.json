@@ -1,0 +1,18 @@
+{
+  "id": 2,
+  "title": "Marrow County refunds overcharged tenants",
+  "source": "Fixture Wire",
+  "category": "World",
+  "text": "Marrow County reimbursed Dana Reyes the $14,400 she had already paid in late fees. The county housing office reviewed 1,870 leases this year. Inspectors found errors in 260 of them. The office has a staff of 140.",
+  "planted": [
+    {
+      "number": "$14,400",
+      "qualifier": "had already paid"
+    }
+  ],
+  "plain": [
+    "1,870 leases",
+    "260 of them",
+    "140"
+  ]
+}

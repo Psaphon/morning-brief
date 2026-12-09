@@ -12,7 +12,8 @@ by ``:``; default ``~/.config/morning-brief/interests.toml``). Each file may hol
     min_interest = 2              # drop that feed's articles scoring below this
 
 Keywords merge across files (highest weight wins). With no files present the
-interests are empty and callers must behave exactly as before.
+interests are empty and callers must behave exactly as before. A file with
+``action = "flag"`` is a flag file only (``processors/flags.py``): it is skipped here.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ logger = logging.getLogger(__name__)
 ENV_VAR = "MORNING_BRIEF_INTERESTS"
 DEFAULT_PATH = "~/.config/morning-brief/interests.toml"
 TEXT_CHARS = 2_000
+# ``action = "flag"`` makes a file a flag file only (see processors/flags.py).
+FLAG_ACTION = "flag"
 
 
 @dataclass
@@ -69,6 +72,10 @@ def load_interests(spec: str | None = None) -> Interests:
                 data = tomllib.load(fh)
         except (OSError, tomllib.TOMLDecodeError) as exc:
             logger.warning("Could not read interests file %s: %s", path, exc)
+            continue
+        if data.get("action") == FLAG_ACTION:
+            # A flag file (processors/flags.py): it labels and flags, never scores.
+            logger.info("Interests file %s is a flag file; not used for scoring", path)
             continue
 
         file_terms: set[str] = set()
@@ -133,3 +140,58 @@ def filter_by_feed_minimum(
     if not interests.feed_minimums:
         return articles
     return [a for a in articles if passes_feed_minimum(a, interests)]
+
+
+# The Reading section keeps its place; it is a list of long reads, not news to rank.
+READING = "Reading"
+
+
+def order_sections(
+    groups: dict[str, list[dict[str, Any]]],
+    interests: Interests | None,
+    mode: str,
+    fixed: list[str] | None = None,
+    *,
+    pinned: str = READING,
+) -> dict[str, list[dict[str, Any]]]:
+    """*groups* in page order: ``fixed`` (the section list's order, default) or ``interest``.
+
+    Fixed: sections in *fixed* order (``config/sections.toml``); names not in it keep their
+    order after the listed ones, and *pinned* stays where it is.
+    """
+    if mode == "interest":
+        return order_by_interest(groups, interests, pinned=pinned)
+    if not fixed or len(groups) < 2:
+        return groups
+    rank = {name: i for i, name in enumerate(fixed)}
+    names = list(groups)
+    order = sorted(
+        (n for n in names if n != pinned), key=lambda n: rank.get(n, len(rank) + names.index(n))
+    )
+    if pinned in groups:
+        order.insert(names.index(pinned), pinned)
+    return {name: groups[name] for name in order}
+
+
+def order_by_interest(
+    groups: dict[str, list[dict[str, Any]]],
+    interests: Interests | None,
+    *,
+    pinned: str = READING,
+) -> dict[str, list[dict[str, Any]]]:
+    """*groups* (section -> articles) sorted by each group's highest article interest score.
+
+    The sort is stable, so ties keep today's order, and without keywords *groups* is
+    returned unchanged. The *pinned* group stays at its position.
+    """
+    if not interests or not interests.keywords or len(groups) < 2:
+        return groups
+    best = {
+        name: max((interest_score(a, interests) for a in arts), default=0.0)
+        for name, arts in groups.items()
+    }
+    names = list(groups)
+    order = sorted((n for n in names if n != pinned), key=lambda n: -best[n])
+    if pinned in groups:
+        order.insert(names.index(pinned), pinned)
+    return {name: groups[name] for name in order}
