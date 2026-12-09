@@ -706,3 +706,22 @@ def test_old_stored_briefings_render_as_before(db):
     html = render(db, [{"topic": WORLD, "text": "Old.", "source_article_ids": [1]}])
     assert cited_json(html) == []
     assert segment_json(html) == [{"topic": WORLD, "text": "Old.", "source_article_ids": [1]}]
+
+
+async def test_fixed_order_follows_the_section_list(db, ollama, claude, credentials, tmp_path):
+    import dataclasses
+
+    seed_day(db)
+    cfg = dataclasses.replace(make_config(ollama, claude), section_order="fixed")
+    interests = interests_file(tmp_path, {"riverbank": 5})  # would move World first
+    segments = await write_claude_day(db, cfg, interests=interests)
+    listed = load_sections().display_order()
+    topics = [t for _, t in _order(segments)]
+    assert topics == sorted(topics, key=listed.index)
+
+
+def test_section_order_setting(monkeypatch):
+    monkeypatch.delenv("SECTION_ORDER", raising=False)
+    assert load_config().section_order == "fixed"
+    monkeypatch.setenv("SECTION_ORDER", "interest")
+    assert load_config().section_order == "interest"
