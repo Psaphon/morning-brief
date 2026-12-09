@@ -1,0 +1,16 @@
+{#- Economy at a glance: cards that scroll sideways on a phone, then the read. Direction is
+    an arrow and a word, never colour alone. -#}
+<ul class="econ" tabindex="0" aria-label="Indicators (scrolls sideways)">
+{% for i in b.data.indicators %}
+<li class="econ-card">
+<p class="econ-label">{{ i.label }}{% if i.is_new %} <span class="econ-new">new</span>{% endif %}</p>
+<p class="econ-value">{{ i.value_label }}</p>
+{% if i.direction %}<p class="econ-dir"><span aria-hidden="true">{{ i.arrow }}</span> {{ i.direction }}</p>{% endif %}
+<p class="econ-change">{% if i.frequency == "monthly" %}{% if i.previous %}{{ i.previous.month }}: {{ i.previous.label }} ({{ i.change_label }}){% endif %}{% if i.sa_month_change is defined %} · {{ "{:+.1f}".format(i.sa_month_change) }}% in the month, seasonally adjusted{% endif %}{% else %}{% if i.week_change is not none %}<span>1 week: {{ i.week_label }}</span>{% endif %}{% if i.month_change is not none %} <span>1 month: {{ i.month_label }}</span>{% endif %}{% endif %}</p>
+{% if i.sparkline %}<svg class="sparkline" viewBox="0 0 {{ i.sparkline.width }} {{ i.sparkline.height }}" width="{{ i.sparkline.width }}" height="{{ i.sparkline.height }}" role="img" aria-label="{{ i.sparkline.label }}"><title>{{ i.sparkline.label }}</title><polyline points="{{ i.sparkline.points }}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="{{ i.sparkline.end_x }}" cy="{{ i.sparkline.end_y }}" r="2.5" fill="currentColor"/></svg>{% endif %}
+<p class="econ-date">{{ i.date_label }}</p>
+</li>
+{% endfor %}
+</ul>
+{% if b.data.read %}<p class="econ-read">{{ b.data.read | join(" ") }}</p>{% endif %}
+<p class="econ-source">{{ b.data.source }}</p>

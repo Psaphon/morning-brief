@@ -49,4 +49,5 @@ data/*.db
 data/*.db-journal
 data/*.json
 data/output/
+data/preview/
 .venv311/

@@ -115,7 +115,7 @@ def test_render_dashboard_produces_html(tmp_path):
 
     assert "Morning Brief" in html
     assert "Test Headline" in html
-    assert "<h2>Crypto</h2>" in html
+    assert "<h2>Crypto prices</h2>" in html
     assert "BTC" in html
     assert "$450.00" in html
     assert "Markets" not in html

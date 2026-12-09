@@ -720,7 +720,8 @@ def test_page_block_after_dates_ahead_and_escaped():
     lines = select(results_for(), {}, NOW, 8)
     dates = [{"date": "2026-12-12", "text": "A vote on Dec 12", "url": "https://e.test/v"}]
     page = _page(stack=lines, dates_ahead=dates, reading=[{"title": "R", "url": "https://r"}])
-    assert page.index("Dates ahead") < page.index("For the stack") < page.index(">Reading<")
+    order = ("<h2>Dates ahead</h2>", "<h2>For the stack</h2>", "<h2>Reading</h2>")
+    assert page.index(order[0]) < page.index(order[1]) < page.index(order[2])
     assert (
         '<a href="https://github.com/ollama/ollama/releases/tag/v0.30.1" rel="noopener">'
         "v0.30.1</a>" in page

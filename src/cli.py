@@ -109,6 +109,8 @@ def dashboard(output: str | None) -> None:
             hmac_key=config.dashboard_hmac_key,
             brief_id=today_str,
             contact_email=config.contact_email,
+            page_max_kb=config.page_max_kb,
+            research_url=config.research_url,
         )
         click.echo(f"Dashboard written to {output_path} ({len(articles)} articles)")
 

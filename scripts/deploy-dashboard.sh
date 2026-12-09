@@ -10,6 +10,11 @@
 # from the deploy tree. The branch keeps every image in its history, which is why
 # they are small. No art file is fine.
 #
+# Fonts live in fonts/ beside the page (written there by the renderer; the repo's
+# templates/fonts/ is the fallback). The font files the page references and the
+# licence are copied only when their bytes changed, and font files the page no longer
+# references are removed, so an unchanged font never makes a new commit.
+#
 # Usage:
 #   ./scripts/deploy-dashboard.sh                    # default: data/output/dashboard.html
 #   ./scripts/deploy-dashboard.sh /path/to/dashboard.html
@@ -73,8 +78,45 @@ for art in $({ grep -o 'art-[0-9a-f]\{12\}\.jpg' "$DASHBOARD" || true; } | sort 
     fi
 done
 
-# Copy Pages Functions if present (proxies /api/* to bound Workers)
+# Fonts: copy only what changed; drop fonts the page no longer references.
+FONT_SRC_DIR="$ART_SRC_DIR/fonts"
+if [ ! -d "$FONT_SRC_DIR" ]; then
+    FONT_SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)/templates/fonts"
+fi
+FONTS=$({ grep -o 'fonts/[A-Za-z0-9_-]*\.woff2' "$DASHBOARD" || true; } | sed 's|^fonts/||' | sort -u)
+if [ -z "$FONTS" ]; then
+    rm -rf "$DEPLOY_DIR/fonts"
+elif [ -d "$DEPLOY_DIR/fonts" ]; then
+    find "$DEPLOY_DIR/fonts" -maxdepth 1 -type f -name '*.woff2' | while read -r old; do
+        if ! printf '%s\n' "$FONTS" | grep -qxF "$(basename "$old")"; then
+            rm -f "$old"
+        fi
+    done
+fi
+copy_if_changed() {
+    if [ -f "$1" ] && ! cmp -s "$1" "$2"; then
+        mkdir -p "$(dirname "$2")"
+        cp "$1" "$2"
+        log "Updated $(basename "$2")"
+    fi
+}
+for font in $FONTS; do
+    if [ -f "$FONT_SRC_DIR/$font" ]; then
+        copy_if_changed "$FONT_SRC_DIR/$font" "$DEPLOY_DIR/fonts/$font"
+    else
+        log "WARNING: page references fonts/$font but it is not in $FONT_SRC_DIR"
+    fi
+done
+if [ -n "$FONTS" ]; then
+    for doc in OFL.txt README.md; do
+        copy_if_changed "$FONT_SRC_DIR/$doc" "$DEPLOY_DIR/fonts/$doc"
+    done
+fi
+
+# Copy Pages Functions if present (proxies /api/* to bound Workers). Replace the
+# directory: cp -r into an existing one would nest a second copy inside it.
 if [ -d "functions" ]; then
+    rm -rf "$DEPLOY_DIR/functions"
     cp -r functions "$DEPLOY_DIR/functions"
 fi
 

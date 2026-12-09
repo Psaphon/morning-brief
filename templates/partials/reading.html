@@ -1,0 +1,7 @@
+<ul class="plain-list reading-list">
+{% for item in b.data.entries %}<li class="reading-item">
+<h3>{% if item.url %}<a href="{{ item.url }}" rel="noopener">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
+<p class="outlet">{{ item.domain }}</p>
+{% if item.why %}<p class="why">{{ item.why }}</p>{% endif %}
+</li>
+{% endfor %}</ul>

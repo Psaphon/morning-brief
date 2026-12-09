@@ -2142,7 +2142,7 @@ Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-p
 
 **Branch:** `feature/visual-v2`
 **Depends on:** section-polish, story-threads, reading-section, economy-glance, art-of-the-day
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
@@ -2151,34 +2151,44 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 
 ### Acceptance Criteria
 
-- [ ] **Typography:** one reading column of about 68 characters. Body text in a self-hosted, openly licensed serif (PM picks, e.g. Source Serif 4 or Literata) at about 18 px with 1.6 line height; sans-serif headings. Light and dark themes via `prefers-color-scheme`.
-- [ ] **Masthead:** title, date and a one-line edition summary. A "generated" time from a UTC timestamp, converted to the viewer's own time zone in the browser.
-- [ ] **Section bar:** a sticky bar of section chips with reading-time estimates; tapping one jumps to that section. Each section collapses with `<details>` (works without JS), and open/closed state is remembered in localStorage inside try/catch.
-- [ ] **Order:** Economy at a glance strip → news sections (stories at the top of each) → Reading → Art of the day → Sports (collapsed).
-- [ ] **Story block:** a left accent rule, a "Day N" badge, a collapsed "The story so far", then today's update.
-- [ ] **Citations:** tapping a superscript reveals the source title and domain inline. Each section's source list is collapsed by default.
-- [ ] **Economy strip:** compact cards with arrow, percentage and sparkline. Direction is never shown by colour alone.
-- [ ] **Self-contained:** a test parses the fixture-built HTML and finds no external URL in any `src`, stylesheet, font or script reference (links in `<a href>` are fine).
-- [ ] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in both themes.
-- [ ] **Weight:** the fixture build stays under a page-weight budget from config (default 1 MB including the art image).
+- [x] **Server-rendered:** sections, stories, source lists and reading times are rendered in Jinja (`templates/partials/`), so the whole brief reads without JS. The script only adds the follow-up actions, inline citations, remembered open/closed state, the current section in the bar and the viewer's local time. Old stored briefings (segments without `cited_text`, or only the plain briefing text) still render.
+- [x] **Typography:** one reading column of about 68 characters. Body text in Brief Serif, a Latin subset of Source Serif 4 (SIL OFL; regular, semibold, italic as WOFF2, 86 KB together, renamed because the licence reserves the name "Source"), at 18 px with 1.6 line height; system sans for headings and labels. Light and dark themes via `prefers-color-scheme`, every colour a CSS variable, one accent colour, thin rules, no card grid.
+- [x] **Masthead:** title, the edition date, and a one-line summary built in code: the first sentence of the lead section's first paragraph, at most 25 words, or nothing. The generated time is a `<time datetime>` in UTC, shown in the viewer's own time zone by script.
+- [x] **Section bar:** sticky, scrolls sideways inside itself, 44 px targets with reading times ("Crypto · 1 min"); the current section is marked by script; anchors land below the bar. Each section is a `<details open>` with its heading in `<summary>`; open/closed state is remembered per section name in localStorage inside try/catch.
+- [x] **Order:** masthead → Economy at a glance → news sections in their stored order (stories first in each) → Dates ahead → For the stack → Reading → Art of the day → Sports (collapsed) → Headlines → crypto prices, service health and footer. Empty blocks vanish, also from the section bar.
+- [x] **Story block:** a left accent rule, a "Day N" badge, a collapsed "The story so far", then today's update.
+- [x] **Citations:** superscripts are links to the source in the section's list (they work without JS). With JS, a tap shows title, outlet and domain inline under the paragraph; a second tap or Escape closes it. A 24 px tap area without changing the line height. Source lists are collapsed by the script (open without it, so the links land).
+- [x] **Follow-up actions:** every section and story has Elaborate, Research… and Further reading, sending the same request as before (`{action, article_ids, articles_by_id, question?}` with the page token, to `/api/research` or `RESEARCH_URL`).
+- [x] **Economy strip:** compact cards that scroll sideways on a phone, each with label, value, arrow plus word, change and sparkline; the read sits below. Direction is never shown by colour alone.
+- [x] **Self-contained:** a test parses the fixture-built HTML and finds no external URL in any `src`, stylesheet, font or script reference (links in `<a href>` are fine). A `Content-Security-Policy` meta tag allows only the hashed inline script and style, same-origin fonts and images, and `connect-src 'self'` plus the research URL's origin when it is absolute.
+- [x] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in light, dark and print.
+- [x] **Robust:** long words and URLs wrap; no sideways scroll at 320 px; text can be enlarged to 200%; `prefers-reduced-motion` respected; visible focus; printing opens every section.
+- [x] **Weight:** page, fonts and art together within `PAGE_MAX_KB` (default 1024); over it, a warning is logged. The deploy script copies the fonts beside the page only when they changed.
 - [ ] [HUMAN] the operator reviews the live page on a phone in both themes
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `templates/dashboard.html` | Modify | masthead, section bar, layout |
-| `templates/` (section, story, reading, economy, art partials) + `src/publishers/html.py` | Modify/Create | blocks above |
-| `templates/static/style.css` | Modify | V2 styles and theme variables |
-| `templates/static/fonts/` | Create | self-hosted font files and licence |
-| `tests/test_page_v2.py` | Create | external-URL, contrast and weight checks |
+| `templates/dashboard.html` | Modify | page shell: CSP, masthead, section bar, blocks, diagnostics, footer |
+| `templates/partials/` (`block`, `news`, `body`, `economy`, `dates`, `stack`, `reading`, `art`, `headlines`) | Create | one partial per block; `body` renders paragraphs, citations and the source list |
+| `templates/page.css`, `templates/page.js` | Create | V2 styles and theme variables; the enhancing script (inlined, hashed in the CSP) |
+| `templates/fonts/` | Create | Brief Serif WOFF2 files, `OFL.txt`, `README.md` (how they were built) |
+| `src/publishers/page.py` | Create | news grouping, ids, masthead line, reading times, CSP, font sync, page weight |
+| `src/publishers/html.py` | Modify | blocks in order, rendered by the partials; fonts and weight check on write |
+| `src/config.py`, `src/main.py`, `src/cli.py`, `env.example` | Modify | `PAGE_MAX_KB`, `RESEARCH_URL` |
+| `scripts/deploy-dashboard.sh` | Modify | copy referenced fonts and licence when changed; replace `functions/` instead of nesting it |
+| `tests/test_page_v2.py` | Create | the criteria on a full and an empty fixture edition |
+| existing page tests | Modify | markup that changed on purpose (server-rendered sections, "Crypto prices", category `<h3>`s) |
 
 ### Key Decisions
 
 - **No third-party requests:** fonts and images are self-hosted because the page is meant to be shared, and visitors shouldn't be tracked.
 - **`<details>` for collapsing:** it works without JS and is accessible by default.
+- **Renamed font:** a subset is a modified font, and the OFL forbids a modified version to use the Reserved Font Name "Source", so the files and the CSS family are "Brief Serif".
+- **Headlines block:** the per-category article lists stay, as one "Headlines" block with the categories as sub-headings, after the written sections.
 
 ## Feature: teaser-gate
 

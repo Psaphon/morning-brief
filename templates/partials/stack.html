@@ -1,0 +1,3 @@
+<ul class="plain-list stack">
+{% for s in b.data.entries %}<li><span class="name">{{ s.name }}</span> {% if s.url %}<a href="{{ s.url }}" rel="noopener">{{ s.version }}</a>{% else %}{{ s.version }}{% endif %}{% if s.security %} <span class="security">security</span>{% endif %}{% if s.more %} <span class="outlet">+{{ s.more }} more</span>{% endif %}{% if s.highlight %} — {{ s.highlight }}{% endif %} <span class="outlet">{{ s.age }}</span></li>
+{% endfor %}</ul>

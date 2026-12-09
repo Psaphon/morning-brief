@@ -249,12 +249,11 @@ async def test_titles_render_on_page_and_terminal_while_models_get_names(
     assert crypto_story["category_heading"] == "Crypto"
     world_story = next(s for s in cited if s.get("kind") == "story" and s["category"] == WORLD)
     assert "category_heading" not in world_story
-    # The headline list is titled too.
+    # Sections and the headline list are titled; the page shows titles, never names.
     assert "<h2>Tech and AI</h2>" in html and "<h2>Crypto</h2>" in html
-    assert f"<h2>{DEV}</h2>" not in html
-    # The page compares names but shows titles.
-    assert "sec.heading || sec.topic" in html
-    assert "sec.category_heading || sec.category" in html
+    assert "<h3>Tech and AI</h3>" in html and "<h3>Crypto</h3>" in html
+    assert f"<h2>{DEV}</h2>" not in html and f"<h3>{DEV}</h3>" not in html
+    assert f'data-name="{DEV}"' in html  # the name stays the key
 
     render_terminal(
         articles=db.get_todays_articles(), market_data=[], health_checks=[], briefing="brief"
@@ -279,7 +278,7 @@ def test_an_old_stored_briefing_gets_titles(db):
     html = render(db, old_shape)
     assert segment_json(html)[0]["heading"] == "Tech and AI"
     assert segment_json(html)[0]["topic"] == DEV
-    assert "seg.heading || seg.topic" in html
+    assert "<h2>Tech and AI</h2>" in html and "Old text." in html
 
     html = render(db, cited)
     assert cited_json(html)[0]["heading"] == "Tech and AI"
@@ -289,7 +288,7 @@ def test_an_old_stored_briefing_gets_titles(db):
 def test_explicit_empty_titles_render_names(db):
     add_article(db, 1, DEV, "Quillon release adds build cache")
     html = render(db, None, section_titles={})
-    assert f"<h2>{DEV}</h2>" in html
+    assert f"<h3>{DEV}</h3>" in html
 
 
 # --- 2. order -------------------------------------------------------------------------
@@ -665,10 +664,10 @@ async def test_sources_list_duplicates_through_chains(db, ollama, claude, creden
     assert "<script>alert(2)" not in html  # escaped in the JSON and the headline list
     assert "javascript:alert(1)" not in html.split('id="cited-data">')[1].split("</script>")[0]
     assert 'href="javascript:' not in html  # the headline list's links too
-    # The page sets the links as text, with http(s) hrefs only.
-    script = html[html.index("function appendCitedBody") : html.index("DOMContentLoaded")]
-    assert "innerHTML" not in script
-    assert "src-also" in script and "safeHttpUrl(d.url)" in script
+    # The source list shows the duplicates as escaped text with http(s) hrefs only.
+    also = html[html.index('<p class="also">Also covered by: ') :].split("</p>", 1)[0]
+    assert 'href="https://news.example.test/story-12"' in also and "Port Ledger" in also
+    assert "&lt;script&gt;alert(2)&lt;/script&gt;" in also and "javascript" not in also
 
 
 def test_cited_same_url_and_non_http_duplicates_are_skipped():

@@ -1,0 +1,18 @@
+{#- Every article of the day by category; teaser-only ones as bare headlines. -#}
+{% for cat in b.data.categories %}
+{% set full = cat.articles | rejectattr("teaser_only") | list %}
+{% set teasers = cat.articles | selectattr("teaser_only") | list %}
+<h3>{{ cat.heading }}</h3>
+{% if full %}<ul class="plain-list headline-list">
+{% for article in full %}<li class="article">
+<p class="hl-title">{% if article.url | http_url %}<a href="{{ article.url | http_url }}" rel="noopener">{{ article.title }}</a>{% else %}{{ article.title }}{% endif %} <span class="outlet">{{ article.source }}</span></p>
+{% if article.summary %}<p class="summary">{{ article.summary }}</p>{% endif %}
+{% if article.interest_labels %}<p class="interest-labels">{% for l in article.interest_labels %}<span class="interest-label">{{ l }}</span>{% endfor %}</p>{% endif %}
+{% if article.also_covered_by %}<p class="also">Also covered by: {% for u in article.also_covered_by if u | http_url %}<a href="{{ u | http_url }}" rel="noopener">{{ u }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</li>
+{% endfor %}</ul>{% endif %}
+{% if teasers %}<h4>Also in the headlines</h4>
+<ul class="plain-list headline-list teasers">
+{% for h in teasers %}<li>{% if h.url | http_url %}<a href="{{ h.url | http_url }}" rel="noopener">{{ h.title }}</a>{% else %}{{ h.title }}{% endif %} <span class="outlet">{{ h.source }}</span></li>
+{% endfor %}</ul>{% endif %}
+{% endfor %}
