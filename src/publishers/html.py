@@ -652,7 +652,7 @@ def _page_blocks(
     """The page's blocks in reading order, each rendered by its partial.
 
     Economy → news sections → Dates ahead → For the stack → Reading → Art of the day →
-    Sports (collapsed) → Headlines. An empty block is left out, and so is its entry in
+    Sports (collapsed) → Headlines (collapsed). An empty block is left out, and so is its entry in
     the section bar. Each block carries ``html`` and ``minutes`` (reading time).
     """
     news = [g for g in groups if not g["name"].startswith("Sports")]
@@ -678,9 +678,9 @@ def _page_blocks(
     for g in sports:
         specs.append(("news", g["name"], g["heading"], g["heading"], False, g))
     if headlines:
-        specs.append(
-            ("headlines", "headlines", "Headlines", "Headlines", True, {"categories": headlines})
-        )
+        # A long list: closed under a written brief, open when it is all there is.
+        data = {"categories": headlines}
+        specs.append(("headlines", "headlines", "Headlines", "Headlines", not news, data))
 
     partial = env.get_template("partials/block.html")
     blocks = []

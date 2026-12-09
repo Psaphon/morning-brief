@@ -510,12 +510,12 @@ def test_order_of_blocks_and_section_bar(edition):
         assert "Nothing in this edition yet." in html
 
 
-def test_sports_starts_collapsed_and_every_other_block_open():
+def test_sports_and_headlines_start_collapsed_and_every_other_block_open():
     doc = Parsed(render(full_edition()))
     details = [a for a in doc.all("details") if a.get("data-name") is not None]
     assert len(details) == len(FULL_ORDER)
     closed = [a["data-name"] for a in details if "open" not in a]
-    assert closed == [SPORTS]
+    assert closed == [SPORTS, "headlines"]
 
 
 def test_bar_shows_reading_times_and_44px_targets():
