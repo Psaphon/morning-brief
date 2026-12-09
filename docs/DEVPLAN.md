@@ -958,7 +958,7 @@ Replace the single briefing call with one small call per category. The model onl
 
 **Branch:** `feature/section-polish`
 **Depends on:** cited-summary-page
-**Status:** Complete
+**Status:** Merged (#149)
 **Requires:** ai
 
 ### Goal
@@ -1006,7 +1006,7 @@ Carry the still-useful parts of the superseded `category-briefing` into the brie
 
 **Branch:** `feature/dates-ahead`
 **Depends on:** cited-summary-page (was category-briefing, superseded)
-**Status:** Complete
+**Status:** Merged (#152, #153)
 **Requires:** ai
 
 ### Goal
@@ -1052,7 +1052,7 @@ Build a "Dates ahead" list in code from confirmed event dates in the extractions
 
 **Branch:** `feature/stack-feeds`
 **Depends on:** signals-golden-test
-**Status:** Complete
+**Status:** Merged (#154)
 **Requires:** both
 
 ### Goal
@@ -1105,7 +1105,7 @@ Fetch sources relevant to the tools this fleet runs, and show them in the brief,
 
 **Branch:** `feature/radar-flags`
 **Depends on:** interest-filter, output-validator
-**Status:** Complete
+**Status:** Merged (#155)
 **Requires:** ai
 
 ### Goal
@@ -2014,7 +2014,7 @@ Blogs, essays, newsletters and Show-HN-style posts get a light-touch Reading sec
 
 **Branch:** `feature/economy-glance`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#156)
 **Requires:** both
 
 ### Goal
@@ -2098,7 +2098,7 @@ from fixed templates. No model call, no ticker board, no key.
 
 **Branch:** `feature/art-of-the-day`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#150)
 **Requires:** both
 
 ### Goal
@@ -2142,7 +2142,7 @@ Music, video and poetry pairings go to FEATURE-REQUESTS: embeds bring in third-p
 
 **Branch:** `feature/visual-v2`
 **Depends on:** section-polish, story-threads, reading-section, economy-glance, art-of-the-day
-**Status:** Complete
+**Status:** Merged (#157)
 **Requires:** both
 
 ### Goal
@@ -2231,7 +2231,7 @@ An article whose page didn't fetch, or came back as little more than its feed te
 
 **Branch:** `feature/qualifier-fidelity`
 **Depends on:** none
-**Status:** Complete
+**Status:** Merged (#151)
 **Requires:** both
 
 ### Goal
