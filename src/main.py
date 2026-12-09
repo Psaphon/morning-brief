@@ -20,9 +20,9 @@ from pathlib import Path
 
 from .config import load_config
 from .db import Database
+from .economy.run import EconomyRun, run_economy
 from .fetchers.art import fetch_daily_artwork
 from .fetchers.crypto import fetch_all_crypto
-from .fetchers.financial import fetch_all_financial
 from .fetchers.releases import ReleasesRun, RepoResult
 from .fetchers.rss import fetch_all_feeds
 from .http import make_client
@@ -350,6 +350,19 @@ def _save_stack_state(db, results, lines: list[dict], now: datetime) -> None:
         logger.exception("Stack releases state not saved; the next run shows them again")
 
 
+async def _economy(config, db, client, run: EconomyRun):
+    """Economy at a glance from public U.S. government data; None hides it. Never raises."""
+    if not config.economy_enabled:
+        logger.info("Economy block disabled (ECONOMY_ENABLED=false)")
+        return None
+    try:
+        return await run_economy(db, client, datetime.now(timezone.utc).date(), run)
+    except Exception:
+        logger.exception("Economy block failed; the page is built without it")
+        run.failed.append("economy")
+        return None
+
+
 async def run_pipeline() -> None:
     """Execute the full Morning Brief pipeline."""
     config = load_config()
@@ -384,35 +397,19 @@ async def run_pipeline() -> None:
             rss_task = fetch_all_feeds(
                 config.feeds_path, lanes.extra_feeds, lanes.kinds, lanes.max_age_days
             )
-            financial_task = fetch_all_financial(
-                client,
-                finnhub_key=config.api_keys.finnhub,
-                fred_key=config.api_keys.fred,
-            )
+            economy_run = EconomyRun()
+            economy_task = _economy(config, db, client, economy_run)
             crypto_task = fetch_all_crypto(
                 client,
                 coingecko_key=config.api_keys.coingecko,
                 etherscan_key=config.api_keys.etherscan,
             )
 
-            raw_articles, financial_data, crypto_data, stack_results = await asyncio.gather(
-                rss_task, financial_task, crypto_task, releases_task
+            raw_articles, economy, crypto_data, stack_results = await asyncio.gather(
+                rss_task, economy_task, crypto_task, releases_task
             )
 
         logger.info("Fetched %d raw articles", len(raw_articles))
-
-        # Store financial data
-        for point in financial_data:
-            extra_json = json.dumps(point.extra) if point.extra else None
-            db.insert_market_data(
-                symbol=point.symbol,
-                data_type=point.data_type,
-                value=point.value,
-                change_pct=point.change_pct,
-                extra_json=extra_json,
-            )
-        if financial_data:
-            logger.info("Stored %d financial data points", len(financial_data))
 
         # Store crypto data
         for point in crypto_data:
@@ -691,6 +688,7 @@ async def run_pipeline() -> None:
         render_dashboard(
             articles=all_articles,
             market_data=market,
+            economy=economy,
             health_checks=health,
             art=daily_art,
             briefing=briefing,
@@ -711,6 +709,7 @@ async def run_pipeline() -> None:
         render_terminal(
             articles=all_articles,
             market_data=market,
+            economy=economy,
             health_checks=health,
             art=daily_art,
             briefing=briefing,
@@ -778,6 +777,7 @@ async def run_pipeline() -> None:
             dates_ahead=dates_run.metadata(),
             releases=stack_run.metadata(),
             flags=flag_run.metadata(),
+            economy=economy_run.metadata(),
             **writer_status,
         )
 

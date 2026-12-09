@@ -9,7 +9,7 @@ Boundaries are faked at the HTTP layer only, so real code runs throughout:
   - RSS feeds and article pages are served by a tiny local server, reached
     through ``HTTP_PROXY`` so the fixture URLs (and hence url_hash) are stable.
   - Ollama is ``tests/stub_ollama.py``, which records every request.
-  - Market, crypto and artwork fetchers are replaced with empty results
+  - Economy, crypto and artwork fetchers are replaced with empty results
     (they are unrelated to signals and would hit the network).
 
 Fixture published times are far enough in the past that the scorer's recency
@@ -126,6 +126,10 @@ async def _no_results(*args: object, **kwargs: object) -> list:
     return []
 
 
+async def _no_economy(*args: object, **kwargs: object) -> None:
+    return None
+
+
 @contextlib.contextmanager
 def _environment(workdir: Path, ollama_url: str, proxy_url: str) -> Iterator[None]:
     """cwd, env and fetcher patches for one CLI run. Restores everything on exit."""
@@ -149,7 +153,7 @@ def _environment(workdir: Path, ollama_url: str, proxy_url: str) -> Iterator[Non
     os.chdir(workdir)
     try:
         with (
-            mock.patch("src.main.fetch_all_financial", _no_results),
+            mock.patch("src.main.run_economy", _no_economy),
             mock.patch("src.main.fetch_all_crypto", _no_results),
             mock.patch("src.main.fetch_daily_artwork", _no_results),
             mock.patch("src.summarizers.local.BATCH_PAUSE_SECONDS", 0.0),

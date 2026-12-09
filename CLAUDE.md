@@ -11,7 +11,8 @@ Automated daily news and intelligence dashboard. Runs a batch job at 4:15 AM ET,
         │
         ▼
 [1. Fetch] ── RSS feeds (news, politics, crypto, dev, art)
-           ── Free APIs (Finnhub, FRED, CoinGecko, DeFi Llama)
+           ── Public U.S. government data (Treasury, Fed H.10, EIA, BLS)
+           ── Free APIs (CoinGecko, Etherscan; keys optional)
            ── Met Museum API (daily artwork)
         │
         ▼
@@ -58,10 +59,10 @@ morning-brief/
 │   ├── cli.py              ← Click CLI (run/dashboard/view/deploy)
 │   ├── config.py           ← env-based configuration
 │   ├── db.py               ← SQLite helpers
+│   ├── economy/            ← economy at a glance (sources, glance, run)
 │   ├── fetchers/
 │   │   ├── rss.py          ← RSS feed fetcher
-│   │   ├── financial.py    ← Finnhub, FRED market data
-│   │   ├── crypto.py       ← CoinGecko, DeFi Llama
+│   │   ├── crypto.py       ← CoinGecko, Etherscan
 │   │   ├── art.py          ← Met Museum daily artwork
 │   │   └── health.py       ← endpoint health checks
 │   ├── processors/
@@ -83,7 +84,7 @@ morning-brief/
 │   ├── test_crypto.py
 │   ├── test_db.py
 │   ├── test_dedup.py
-│   ├── test_financial.py
+│   ├── test_economy.py
 │   ├── test_publishers.py
 │   ├── test_real_feeds.py
 │   ├── test_rss.py
@@ -139,7 +140,7 @@ Required:
 - `OLLAMA_MODEL` — model name (default: `gemma4:e4b`)
 
 Optional:
-- `FINNHUB_API_KEY`, `FRED_API_KEY` — market data
+- `ECONOMY_ENABLED` — economy block from public government data (default: `true`)
 - `DEPLOY_ENABLED` — set to `true` for automatic gh-pages deploy
 - `DEPLOY_BRANCH` — gh-pages branch name (default: `gh-pages`)
 

@@ -83,21 +83,25 @@ This is the living registry of all data sources. Update status as feeds are test
 
 ## APIs (Free Tier)
 
-### Financial Data
+### Economy (public U.S. government data, no key)
 
-| Provider | Free Tier | Key Required | Primary Use |
-|----------|-----------|-------------|-------------|
-| FRED | 120 req/min, no daily cap | Yes (free) | Treasury yields, VIX, economic indicators |
-| Finnhub | 60 req/min, no daily cap | Yes (free) | Stock quotes, market news, economic calendar |
-| Financial Modeling Prep | 250 req/day | Yes (free) | Sector performance, index quotes |
-| yfinance | No key, unreliable | No | Pre-market futures (backup only) |
+Used by the "Economy at a glance" block (`src/economy/`, `config/economy.toml`). Public domain.
+
+| Provider | Endpoint | Limit | Key Required | Primary Use |
+|----------|----------|-------|-------------|-------------|
+| U.S. Treasury | `https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/<YYYY>/all?type=daily_treasury_yield_curve&field_tdr_date_value=<YYYY>&page&_format=csv` | none stated; 1–2 requests a day | No | 2-year and 10-year Treasury yields (daily) |
+| Federal Reserve Board H.10 | `https://www.federalreserve.gov/datadownload/Output.aspx?rel=H10&series=122e3bcb627e8e53f1bf72a1a09cfb81&lastobs=40&from=&to=&filetype=csv&label=include&layout=seriescolumn` | none stated; 1 request a day | No | Broad dollar index `JRXWTFB_N.B` (daily, published weekly) |
+| U.S. Energy Information Administration | `https://www.eia.gov/petroleum/gasdiesel/includes/gas_diesel_rss.xml` | none stated; 1 request a day | No | U.S. regular gasoline price (weekly; current week only) |
+| U.S. Bureau of Labor Statistics API v2 | `https://api.bls.gov/publicAPI/v2/timeseries/data/<series>` | 25 requests a day keyless; we make at most 3 | No | CPI `CUUR0000SA0` (12-month change), `CUSR0000SA0`, unemployment `LNS14000000` (monthly) |
+
+FRED is not used: its API terms bar storing or archiving its content, and the page is committed to
+a public branch daily. Finnhub was removed with it (no key was set).
 
 ### Crypto Data
 
 | Provider | Free Tier | Key Required | Primary Use |
 |----------|-----------|-------------|-------------|
-| CoinGecko Demo | 10,000 req/month, 30/min | Yes (free) | Crypto prices, market data |
-| DeFi Llama | Unlimited, no key | No | DeFi TVL, protocol data, yields |
+| CoinGecko Demo | 10,000 req/month, 30/min | Yes (free) | Crypto prices (small "Crypto" list when the key is set) |
 | Etherscan | 100,000 req/day | Yes (free) | ETH gas prices |
 
 ### Art

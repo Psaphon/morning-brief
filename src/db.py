@@ -216,6 +216,17 @@ CREATE TABLE IF NOT EXISTS flagged_urls (
     flagged_at TEXT NOT NULL
 );
 
+-- Economy at a glance (src/economy/): one row per series and observation date. The
+-- date is ISO (YYYY-MM-DD; monthly series use the 1st). ``first_seen`` is the UTC day
+-- the observation first arrived, which marks a new release. Kept 400 days.
+CREATE TABLE IF NOT EXISTS economy_observations (
+    series TEXT NOT NULL,
+    date TEXT NOT NULL,
+    value REAL NOT NULL,
+    first_seen TEXT NOT NULL,
+    PRIMARY KEY (series, date)
+);
+
 CREATE INDEX IF NOT EXISTS idx_articles_url_hash ON articles(url_hash);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_fetched ON articles(fetched_at);
@@ -900,18 +911,72 @@ class Database:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def get_latest_market_data(self) -> list[dict[str, Any]]:
-        """Get the most recent market data for each symbol."""
+    def get_latest_market_data(self, max_age_hours: int = 36) -> list[dict[str, Any]]:
+        """The newest crypto price and gas row per symbol, fetched in the last *max_age_hours*.
+
+        Only CoinGecko prices and Etherscan gas: rows left by the removed FRED, Finnhub
+        and DeFi Llama fetchers are never shown.
+        """
+        since = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
         rows = self.conn.execute(
             """SELECT m.* FROM market_data m
                INNER JOIN (
                    SELECT symbol, MAX(fetched_at) as max_fetched
-                   FROM market_data GROUP BY symbol
+                   FROM market_data
+                   WHERE data_type IN ('crypto_price', 'gas_price')
+                   GROUP BY symbol
                ) latest ON m.symbol = latest.symbol
                        AND m.fetched_at = latest.max_fetched
+               WHERE m.fetched_at >= ?
                ORDER BY m.data_type, m.symbol""",
+            (since,),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    # --- Economy at a glance --------------------------------------------------------
+
+    def upsert_economy_observations(
+        self, observations: dict[str, list[tuple[str, float]]], today: str
+    ) -> int:
+        """Store fetched observations; a revised value replaces the old one, keeping
+        ``first_seen``. Returns the number of observations not stored before."""
+        before = self.conn.total_changes
+        new = 0
+        for series, points in observations.items():
+            for day, value in points:
+                cur = self.conn.execute(
+                    "INSERT OR IGNORE INTO economy_observations (series, date, value, first_seen) "
+                    "VALUES (?, ?, ?, ?)",
+                    (series, day, value, today),
+                )
+                if cur.rowcount == 1:
+                    new += 1
+                else:
+                    self.conn.execute(
+                        "UPDATE economy_observations SET value = ? "
+                        "WHERE series = ? AND date = ? AND value != ?",
+                        (value, series, day, value),
+                    )
+        if self.conn.total_changes != before:
+            self.conn.commit()
+        return new
+
+    def economy_observations(self) -> dict[str, list[dict[str, Any]]]:
+        """Every stored observation, per series, oldest first."""
+        rows = self.conn.execute(
+            "SELECT series, date, value, first_seen FROM economy_observations ORDER BY series, date"
+        ).fetchall()
+        out: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            out.setdefault(row["series"], []).append(dict(row))
+        return out
+
+    def prune_economy_observations(self, today: str, keep_days: int = 400) -> int:
+        """Delete observations dated more than *keep_days* before *today*."""
+        cutoff = (datetime.fromisoformat(today) - timedelta(days=keep_days)).date().isoformat()
+        cur = self.conn.execute("DELETE FROM economy_observations WHERE date < ?", (cutoff,))
+        self.conn.commit()
+        return cur.rowcount
 
     # --- Art of the day -------------------------------------------------------------
 

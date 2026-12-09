@@ -5,7 +5,7 @@ Automated morning news and intelligence dashboard. Pulls news from RSS feeds and
 ## Features
 
 - **News aggregation** — RSS feeds across 7 categories (US politics, Florida, world, crypto, dev/AI, art)
-- **Market data** — Stock indices, treasury yields, VIX, crypto prices, DeFi TVL
+- **Economy at a glance** — Treasury yields, the dollar, gasoline, inflation and unemployment from public U.S. government data (no keys), with a plain-language read built in code
 - **LLM summarization** — Per-article summaries via a local model (gemma4:e4b by default, via Ollama)
 - **Endpoint monitoring** — Health checks for your deployed projects
 - **Art of the day** — One public-domain artwork from The Met or the Art Institute of Chicago, themed on the day's news, hosted with the page
@@ -226,6 +226,39 @@ source; the same event from a second source is listed as an extra link. `last_ru
 |---|---|
 | `DATES_AHEAD_DAYS` | `30` days ahead of the run date (`0` turns the list off) |
 | `DATES_AHEAD_MAX` | `10` entries shown, nearest first |
+
+### Economy at a glance
+
+An "Economy at a glance" block near the top of the page and terminal: six indicators from public-
+domain U.S. government data, fetched without a key, and 2 or 3 plain sentences built in code from
+fixed templates (no model call). Treasury yields change in percentage points, the dollar and
+gasoline in percent, each over 1 week and 1 month (against the observation nearest 7 and 30 days
+earlier, within 4 days). Inflation (the 12-month change of the unadjusted CPI) and unemployment show
+their month and the previous month's, and are marked "new" for 3 days after a release. Direction is
+shown by arrow and word (up, down, flat, with a flat band per series in `config/economy.toml`),
+never by colour alone, with an inline SVG sparkline (no scripts) and a source line. The read leads
+with a new release, then the largest move against its band, and says so when the week is quiet; it
+gives no advice, forecasts or causes.
+
+| Source | Series | Frequency | Request |
+|---|---|---|---|
+| U.S. Treasury, daily par yield curve | 2-year and 10-year (`2 Yr`, `10 Yr`) | daily | one CSV per year (two early in January) |
+| Federal Reserve Board, H.10 | broad dollar index (`JRXWTFB_N.B`) | daily, published weekly | one CSV, last 40 observations |
+| U.S. Energy Information Administration | regular gasoline, U.S. average | weekly | RSS; only the current week, so history builds up in the database |
+| U.S. Bureau of Labor Statistics, API v2 | `CUUR0000SA0`, `CUSR0000SA0`, `LNS14000000` | monthly | one per series a day at most (keyless limit: 25 a day) |
+
+Each request is limited to 20 s and 2 MB, https and the same host (redirects included). Parsing is
+by column or series name. A failure, a changed format or a value outside the series' range in
+`config/economy.toml` drops that series for the day with a warning; its stored value is shown while
+it is no older than 10 days (daily), 14 (weekly) or 50 (monthly, from the end of the month).
+Observations are kept 400 days in `economy_observations`; the CPI 12-month change is computed when
+the index is fetched and stored as `cpi_12m`. With fewer than 2 indicators the block is hidden.
+`last_run.json` reports `economy: {shown, failed}`; the block is never fatal. CoinGecko prices and
+Etherscan gas, when their keys are set, are shown as a small "Crypto" list.
+
+| Setting | Default |
+|---|---|
+| `ECONOMY_ENABLED` | `true` (`false` fetches nothing and hides the block) |
 
 ### For the stack
 

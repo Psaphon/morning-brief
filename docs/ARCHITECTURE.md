@@ -11,7 +11,7 @@ Morning Brief is a batch pipeline that runs once daily (~4:15 AM ET), collects n
      │
      ▼
 [1. Fetch]──── RSS feeds (36 sources across 6 categories)
-           ├── Financial APIs (Finnhub, FRED — Phase 3)
+           ├── U.S. government data (Treasury, Fed, EIA, BLS)
            ├── Crypto APIs (CoinGecko, DeFi Llama — Phase 3)
            ├── Daily artwork (Met Museum API — Phase 5)
            └── Health checks (endpoint monitoring)

@@ -9,30 +9,40 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from rich.console import Console
+from rich.console import Console, Group
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from ..processors.lanes import section_titles as load_section_titles
-from .html import art_block, dates_ahead_view, stack_view
+from .html import art_block, crypto_view, dates_ahead_view, stack_view
 
 logger = logging.getLogger(__name__)
 
 
-def _change_color(pct: float | None) -> str:
-    """Return color name for a percent change value."""
-    if pct is None:
-        return "dim"
-    return "green" if pct >= 0 else "red"
-
-
-def _format_change(pct: float | None) -> str:
-    """Format a percent change value."""
-    if pct is None:
-        return "—"
-    return f"{pct:+.2f}%"
+def economy_panel(economy: dict[str, Any] | None) -> Panel | None:
+    """The economy block as a Rich panel (arrow and word for direction), or None."""
+    if not economy:
+        return None
+    table = Table(show_header=True, header_style="bold", expand=True)
+    table.add_column("Indicator", style="bold")
+    table.add_column("Level", justify="right")
+    table.add_column("Direction")
+    table.add_column("Change")
+    table.add_column("As of", style="dim")
+    for i in economy["indicators"]:
+        label = escape(i["label"]) + (" [bold]new[/bold]" if i["is_new"] else "")
+        direction = f"{i['arrow']} {i['direction']}" if i["direction"] else "—"
+        if i["frequency"] == "monthly":
+            prev = i["previous"]
+            change = f"{prev['month']}: {prev['label']} ({i['change_label']})" if prev else "—"
+        else:
+            change = f"1w {i['week_label']} · 1m {i['month_label']}"
+        table.add_row(label, i["value_label"], direction, change, escape(i["date_label"]))
+    read = escape(" ".join(economy["read"]))
+    body = Group(Text.from_markup(read), table, Text(economy["source"], style="dim"))
+    return Panel(body, title="[bold]Economy at a glance[/bold]", border_style="cyan")
 
 
 def render_terminal(
@@ -45,6 +55,7 @@ def render_terminal(
     section_titles: dict[str, str] | None = None,
     dates_ahead: list[dict[str, Any]] | None = None,
     stack: list[dict[str, Any]] | None = None,
+    economy: dict[str, Any] | None = None,
 ) -> None:
     """Render the briefing to the terminal using Rich.
 
@@ -91,36 +102,20 @@ def render_terminal(
         )
         console.print()
 
-    # Market overview
-    if market_data:
-        market_table = Table(title="Markets", show_header=True, header_style="bold")
-        market_table.add_column("Symbol", style="bold")
-        market_table.add_column("Value", justify="right")
-        market_table.add_column("Change", justify="right")
-
-        for item in market_data:
-            symbol = item["symbol"]
-            value = item.get("value")
-            change_pct = item.get("change_pct")
-
-            # Format value
-            if value is None:
-                val_str = "—"
-            elif value >= 1_000_000_000:
-                val_str = f"${value / 1e9:.1f}B"
-            elif value >= 1000:
-                val_str = f"${value:,.0f}"
-            elif value >= 1:
-                val_str = f"${value:,.2f}"
-            else:
-                val_str = f"{value:,.2f}"
-
-            color = _change_color(change_pct)
-            change_str = _format_change(change_pct)
-
-            market_table.add_row(symbol, val_str, Text(change_str, style=color))
-
-        console.print(market_table)
+    # Economy at a glance, then the small crypto list when there is crypto data
+    panel = economy_panel(economy)
+    if panel is not None:
+        console.print(panel)
+        console.print()
+    crypto = crypto_view(market_data)
+    if crypto:
+        crypto_table = Table(title="Crypto", show_header=False)
+        crypto_table.add_column("Symbol", style="bold")
+        crypto_table.add_column("Value", justify="right")
+        crypto_table.add_column("24 h")
+        for c in crypto:
+            crypto_table.add_row(escape(c["symbol"]), c["value_label"], c["change_label"])
+        console.print(crypto_table)
         console.print()
 
     # Articles by category
