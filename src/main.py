@@ -703,6 +703,8 @@ async def run_pipeline() -> None:
             section_titles=titles,
             dates_ahead=dates_ahead,
             stack=stack,
+            page_max_kb=config.page_max_kb,
+            research_url=config.research_url,
         )
         logger.info("Dashboard published with %d articles", len(all_articles))
 

@@ -866,9 +866,10 @@ def test_story_renders_title_day_background_and_citations_after_retention():
     assert story["sources"][0]["title"] == "Talks resume"  # from the story's own copy
     assert "kind" not in section
     assert "1 articles across 1 sections" in html  # a story is not a section
-    # The page builds the block: Day badge and a collapsed <details> "The story so far".
-    assert "'Day ' + String(sec.day)" in html
-    assert "createElement('details')" in html and "'The story so far'" in html
+    # The block is on the page: Day badge and a collapsed <details> "The story so far".
+    assert '<span class="story-day">Day 12</span>' in html
+    assert '<details class="so-far"><summary>The story so far</summary>' in html
+    assert "<p>Dock workers walked out over pay.</p>" in html
 
 
 def test_story_strings_are_escaped():
@@ -879,11 +880,9 @@ def test_story_strings_are_escaped():
         articles=[], market_data=[], health_checks=[], briefing=evil, briefing_segments=[segment]
     )
     assert "<script>alert" not in html
-    assert _cited_json(html)[0]["title"] == evil  # intact as data, set via textContent
-    story_fn = html[
-        html.index("function buildStoryEl") : html.index("function buildCitedSegmentEl")
-    ]
-    assert "innerHTML" not in story_fn
+    assert _cited_json(html)[0]["title"] == evil  # intact as data
+    assert "<h3>&lt;script&gt;alert(1)&lt;/script&gt;</h3>" in html  # escaped by Jinja
+    assert "innerHTML" not in html
 
 
 def test_segments_without_kind_render_as_before():

@@ -151,7 +151,7 @@ def test_banner_text_is_in_the_page_and_only_local_sections_are_flagged():
     cited = json.loads(re.search(r'id="cited-data">(.*?)</script>', html, re.DOTALL).group(1))
     assert [c["writer"] for c in cited] == ["claude", "local fallback"]
     assert html.count("Local draft: not checked by the section writer") == 1
-    assert "if (sec.writer === 'local fallback')" in html
+    assert '<p class="note">Local draft: not checked by the section writer</p>' in html
 
 
 # --- alert ------------------------------------------------------------------------

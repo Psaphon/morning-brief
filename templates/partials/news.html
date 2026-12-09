@@ -1,0 +1,13 @@
+{#- A news section: its stories first, then its own text. -#}
+{% for s in b.data.stories %}
+<article class="story" id="{{ s.id }}">
+<header class="story-head"><h3>{{ s.title }}</h3>{% if s.day %} <span class="story-day">Day {{ s.day }}</span>{% endif %}</header>
+{% if s.background %}<details class="so-far"><summary>The story so far</summary><p>{{ s.background }}</p></details>{% endif %}
+{% with body = s %}{% include "partials/body.html" %}{% endwith %}
+</article>
+{% endfor %}
+{% for body in b.data.bodies %}
+<div class="section-text" id="{{ body.id }}">
+{% include "partials/body.html" %}
+</div>
+{% endfor %}

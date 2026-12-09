@@ -19,9 +19,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader
+from markupsafe import Markup
 
 from ..processors.interest import Interests, interest_labels
 from ..processors.lanes import section_titles as load_section_titles
+from . import page
 
 logger = logging.getLogger(__name__)
 
@@ -453,16 +455,23 @@ def render_dashboard(
     dates_ahead: list[dict[str, Any]] | None = None,
     stack: list[dict[str, Any]] | None = None,
     economy: dict[str, Any] | None = None,
+    page_max_kb: int = 1024,
+    research_url: str = "",
 ) -> str:
     """Render the HTML dashboard.
 
-    Returns the rendered HTML string and optionally writes it to a file.
+    Returns the rendered HTML string and optionally writes it to a file. Every section
+    is rendered here, so the whole brief reads without scripts; the page script adds
+    the follow-up actions, inline citations, remembered open/closed state and the
+    viewer's local time. With *output_path*, the font files are copied beside the page
+    (``fonts/``, only those that changed) and a page over *page_max_kb* (page, fonts
+    and art together) logs a warning.
 
     Args:
         art: Today's art block (``src/art/daily.py``), or None for no art block.
         briefing_segments: Parsed segment list from the structured briefing, or
-            None if unavailable. Passed to the template as JSON for JavaScript
-            expand/collapse UI.
+            None if unavailable. Rendered as the news sections (stories first in each);
+            also embedded as JSON, which the follow-up actions read.
         hmac_key: Pipeline HMAC key (DASHBOARD_HMAC_KEY env var). When set,
             a dashboard authentication token is embedded in the HTML and each
             article receives a per-article signature so the Worker can verify
@@ -488,7 +497,10 @@ def render_dashboard(
             Dates ahead. None or empty hides the block.
         economy: The economy block (``economy.glance.build_glance``); None hides it.
         market_data: Stored market rows; only crypto prices and gas are shown, as a
-            small "Crypto" list, and none hides it.
+            small "Crypto prices" list, and none hides it.
+        page_max_kb: Page-weight budget (PAGE_MAX_KB), checked when the page is written.
+        research_url: Where the follow-up actions POST (RESEARCH_URL); empty is the
+            same-origin ``/api/research``. An absolute URL's origin joins ``connect-src``.
     """
     titles = load_section_titles() if section_titles is None else section_titles
     env = Environment(
@@ -557,39 +569,133 @@ def render_dashboard(
         dashboard_token = compute_brief_token(hmac_key, brief_id)
 
     cited_sections = build_cited_sections(briefing_segments, articles_by_id, titles, duplicates)
-    # The header counts the sections the page renders: the brief's, else the categories.
+    # The footer counts the sections the page renders: the brief's, else the categories.
     # Story blocks sit inside their section and are not counted as sections.
     written = [s for s in cited_sections if s.get("kind") != "story"]
     section_count = len(written) if written else len(categories)
 
+    ids = page.Ids()
+    groups = page.news_groups(
+        briefing_segments if isinstance(briefing_segments, list) else None,
+        cited_sections,
+        articles_by_id,
+        titles,
+        briefing,
+        ids,
+    )
+    blocks = _page_blocks(
+        env,
+        ids,
+        groups,
+        economy=economy if economy and economy.get("indicators") else None,
+        dates=dates_ahead_view(dates_ahead),
+        stack=stack_view(stack),
+        reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],
+        art=art_block(art),
+        categories=categories,
+        titles=titles,
+    )
+    script = (template_dir / "page.js").read_text(encoding="utf-8")
+    style = page.inline_css((template_dir / "page.css").read_text(encoding="utf-8"))
+    research = research_url.strip() or page.DEFAULT_RESEARCH_URL
+
     html = template.render(
         date=now.strftime("%A, %B %-d, %Y"),
+        date_iso=now.strftime("%Y-%m-%d"),
         generated_at=now.strftime("%Y-%m-%d %H:%M UTC"),
+        generated_iso=now.strftime("%Y-%m-%dT%H:%MZ"),
+        generated_short=now.strftime("%H:%M UTC"),
+        summary=page.masthead_summary(groups),
+        blocks=blocks,
         total_articles=len(articles),
         section_count=section_count,
-        categories=categories,
         crypto=crypto,
-        economy=economy,
         health_checks=health_checks,
-        art=art_block(art),
-        briefing=briefing,
         # cited_text (with its [[id]] markers) is rendered from cited_sections_json.
         briefing_segments_json=_script_json(
             [_segment_json(seg, titles) for seg in briefing_segments or []]
         ),
-        section_titles=titles,
         articles_by_id_json=_script_json(articles_by_id),
         cited_sections_json=_script_json(cited_sections),
         dashboard_token=dashboard_token,
+        research_url=research,
+        csp=page.content_security_policy([script], [style], research),
+        page_script=Markup(script),
+        page_style=Markup(style),
         contact_email=contact_email.strip(),
-        reading=[{**r, "url": _http_url(r.get("url"))} for r in reading or [] if r.get("title")],
-        dates_ahead=dates_ahead_view(dates_ahead),
-        stack=stack_view(stack),
     )
 
     if output_path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(html)
+        page.sync_fonts(template_dir / page.FONT_DIR, output_path.parent / page.FONT_DIR)
         logger.info("Dashboard written to %s", output_path)
+        weight = page.page_weight(html, output_path.parent, template_dir / page.FONT_DIR)
+        page.check_page_weight(weight, page_max_kb)
 
     return html
+
+
+def _page_blocks(
+    env: Environment,
+    ids: page.Ids,
+    groups: list[dict[str, Any]],
+    *,
+    economy: dict[str, Any] | None,
+    dates: list[dict[str, Any]],
+    stack: list[dict[str, Any]],
+    reading: list[dict[str, Any]],
+    art: dict[str, Any] | None,
+    categories: OrderedDict,
+    titles: dict[str, str],
+) -> list[dict[str, Any]]:
+    """The page's blocks in reading order, each rendered by its partial.
+
+    Economy → news sections → Dates ahead → For the stack → Reading → Art of the day →
+    Sports (collapsed) → Headlines. An empty block is left out, and so is its entry in
+    the section bar. Each block carries ``html`` and ``minutes`` (reading time).
+    """
+    news = [g for g in groups if not g["name"].startswith("Sports")]
+    sports = [g for g in groups if g["name"].startswith("Sports")]
+    headlines = [
+        {"heading": titles.get(cat, cat), "articles": arts}
+        for cat, arts in categories.items()
+        if arts
+    ]
+    specs: list[tuple[str, str, str, str, bool, dict[str, Any]]] = []
+    if economy:
+        specs.append(("economy", "economy", "Economy at a glance", "Economy", True, economy))
+    for g in news:
+        specs.append(("news", g["name"], g["heading"], g["heading"], True, g))
+    if dates:
+        specs.append(("dates", "dates-ahead", "Dates ahead", "Dates", True, {"entries": dates}))
+    if stack:
+        specs.append(("stack", "stack", "For the stack", "Stack", True, {"entries": stack}))
+    if reading:
+        specs.append(("reading", "reading", "Reading", "Reading", True, {"entries": reading}))
+    if art:
+        specs.append(("art", "art", "Art of the day", "Art", True, art))
+    for g in sports:
+        specs.append(("news", g["name"], g["heading"], g["heading"], False, g))
+    if headlines:
+        specs.append(
+            ("headlines", "headlines", "Headlines", "Headlines", True, {"categories": headlines})
+        )
+
+    partial = env.get_template("partials/block.html")
+    blocks = []
+    for kind, name, heading, label, is_open, data in specs:
+        block_id = data["id"] if kind == "news" else ids.take(name)
+        block = {
+            "kind": kind,
+            "id": block_id,
+            "name": name,
+            "heading": heading,
+            "label": label,
+            "open": is_open,
+            "data": data,
+        }
+        block["html"] = Markup(partial.render(b=block))
+        block["minutes"] = page.reading_minutes(block["html"])
+        blocks.append(block)
+    return blocks

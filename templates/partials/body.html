@@ -1,0 +1,17 @@
+{#- Paragraphs with superscript citations that link to the source list below. -#}
+{% if body.local %}<p class="note">Local draft: not checked by the section writer</p>{% endif %}
+<div class="prose">
+{% for para in body.paragraphs %}<p>{% for part in para %}{% if part.cite %}<sup class="cites">{% for n in part.cite %}{% if not loop.first %}<span class="sep">,</span>{% endif %}<a class="cite" href="#{{ body.id }}-src-{{ n }}" aria-label="Source {{ n }}">{{ n }}</a>{% endfor %}</sup>{% else %}{{ part.text }}{% endif %}{% endfor %}</p>
+{% endfor %}</div>
+{% if body.index is not none %}<div class="actions" data-seg="{{ body.index }}" hidden></div>{% endif %}
+{% if body.sources %}
+<details class="sources" open data-noread>
+<summary>{{ "Sources" if body.cited else "Source articles" }} ({{ body.sources | length }})</summary>
+<ol>
+{% for s in body.sources %}<li id="{{ s.anchor }}" value="{{ s.n }}" data-title="{{ s.title }}" data-outlet="{{ s.source }}" data-domain="{{ s.domain }}" data-url="{{ s.url }}">{% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer">{{ s.title or s.url }}</a>{% else %}{{ s.title or "Untitled" }}{% endif %}{% if s.source or s.domain %} <span class="outlet">{{ s.source }}{% if s.source and s.domain %} · {% endif %}{{ s.domain }}</span>{% endif %}
+{% if s.also %}<p class="also">Also covered by: {% for d in s.also %}<a href="{{ d.url }}" rel="noopener noreferrer">{{ d.source or d.url }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if s.what_happened %}<p class="what">{{ s.what_happened }}</p>{% endif %}
+</li>
+{% endfor %}</ol>
+</details>
+{% endif %}

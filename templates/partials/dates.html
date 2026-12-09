@@ -1,0 +1,3 @@
+<ul class="plain-list dates">
+{% for d in b.data.entries %}<li><span class="when">{{ d.label }}</span> — {% if d.url %}<a href="{{ d.url }}" rel="noopener">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %}{% if d.source %} <span class="outlet">{{ d.source }}</span>{% endif %}{% for a in d.also %} · <a href="{{ a.url }}" rel="noopener" class="outlet">{{ a.source or "Also" }}</a>{% endfor %}</li>
+{% endfor %}</ul>

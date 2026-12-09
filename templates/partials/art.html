@@ -1,0 +1,11 @@
+{% set art = b.data %}
+{% if art.theme %}<p class="art-theme">{{ art.theme }}</p>{% endif %}
+<figure class="artwork">
+<img src="{{ art.src }}" alt="{{ art.alt }}" width="{{ art.width }}" height="{{ art.height }}" loading="lazy" decoding="async">
+<figcaption>
+<p class="art-title">{{ art.title }}</p>
+<p class="art-meta">{% if art.artist %}{{ art.artist }}{% endif %}{% if art.artist and art.date %}, {% endif %}{{ art.date }}{% if art.medium %}<br>{{ art.medium }}{% endif %}</p>
+{% if art.note %}<p class="art-note">{{ art.note }}</p>{% endif %}
+<p class="art-credit">{% if art.url %}<a href="{{ art.url }}" rel="noopener">{{ art.credit or "Museum page" }}</a>{% else %}{{ art.credit }}{% endif %}</p>
+</figcaption>
+</figure>

@@ -886,8 +886,10 @@ def test_page_block_replaces_markets_with_arrow_word_and_sources():
     block = build_glance(stored, CFG, TODAY)
     html = _html(block)
     assert "<h2>Economy at a glance</h2>" in html and "Markets" not in html
-    assert html.index("<h2>Economy at a glance</h2>") < html.index("<h2>World News</h2>")
-    assert "▲ up" in html and "▼ down" in html and "→ flat" in html
+    assert html.index("<h2>Economy at a glance</h2>") < html.index("<h3>World News</h3>")
+    # The arrow is hidden from screen readers; the word says the same.
+    for arrow, word in (("▲", "up"), ("▼", "down"), ("→", "flat")):
+        assert f'<span aria-hidden="true">{arrow}</span> {word}</p>' in html
     for name in (
         "U.S. Department of the Treasury",
         "Federal Reserve",
@@ -895,7 +897,7 @@ def test_page_block_replaces_markets_with_arrow_word_and_sources():
         "Bureau of Labor Statistics",
     ):
         assert name in html
-    section = html[html.index('<div class="section economy">') : html.index("<h2>World News</h2>")]
+    section = html[html.index('id="economy"') : html.index("<h3>World News</h3>")]
     assert "<script" not in section and 'style="color' not in section
     spark = re.search(r'<svg class="sparkline"[^>]*role="img"[^>]*aria-label="([^"]*)"', section)
     assert spark and spark.group(1).startswith("10-year Treasury yield, last 30 days")
@@ -906,13 +908,13 @@ def test_page_block_replaces_markets_with_arrow_word_and_sources():
 
 def test_page_hides_block_and_crypto_when_absent():
     html = _html(None)
-    assert "<h2>Economy at a glance</h2>" not in html and "<h2>Crypto</h2>" not in html
+    assert "<h2>Economy at a glance</h2>" not in html and "<h2>Crypto prices</h2>" not in html
 
 
 def test_page_shows_small_crypto_list_when_data_exists():
     market = [{"symbol": "BTC", "value": 67432.5, "change_pct": 2.35, "data_type": "crypto_price"}]
     html = _html(None, market)
-    assert "<h2>Crypto</h2>" in html and "$67,432" in html and "▲ up 2.4% in 24 h" in html
+    assert "<h2>Crypto prices</h2>" in html and "$67,432" in html and "▲ up 2.4% in 24 h" in html
 
 
 def test_terminal_block(capsys, monkeypatch):

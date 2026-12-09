@@ -215,6 +215,8 @@ class Config:
     reader_max_total: int = 120
     reading_count: int = 6
     dates_ahead_days: int = 30  # DATES_AHEAD_DAYS; 0 turns the list off
+    page_max_kb: int = 1024  # PAGE_MAX_KB: page, fonts and art; over it logs a warning
+    research_url: str = ""  # RESEARCH_URL: follow-up actions; empty is /api/research
     dates_ahead_max: int = 10  # DATES_AHEAD_MAX: entries shown
     # For the stack (src/fetchers/releases.py): repo list, and lines shown (0 turns it off)
     stack_releases_file: Path = Path("config/stack-releases.toml")
@@ -378,6 +380,8 @@ def load_config() -> Config:
         reader_max_total=int(os.environ.get("READER_MAX_TOTAL", "120")),
         reading_count=max(0, int(os.environ.get("READING_COUNT", "6") or "6")),
         dates_ahead_days=_int_env("DATES_AHEAD_DAYS", 30),
+        page_max_kb=_int_env("PAGE_MAX_KB", 1024, 1),
+        research_url=os.environ.get("RESEARCH_URL", "").strip(),
         dates_ahead_max=_int_env("DATES_AHEAD_MAX", 10),
         stack_releases_file=Path(
             os.environ.get("STACK_RELEASES_FILE", "").strip() or "config/stack-releases.toml"
