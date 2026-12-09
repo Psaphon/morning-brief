@@ -426,7 +426,10 @@ def build_read(indicators: list[dict[str, Any]]) -> list[str]:
         key=_strength,
         reverse=True,
     )
+    ten_year = next((i["direction"] for i in moves if i["key"] == "ten_year"), None)
     for item in moves:
+        if item["key"] == "two_year" and item["direction"] == ten_year:
+            continue  # the 10-year says the same and is the one tied to mortgages
         add(item, with_everyday=True)
     for item in indicators:  # top up to 2 with level sentences
         if len(out) >= 2:
