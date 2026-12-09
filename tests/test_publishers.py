@@ -8,8 +8,8 @@ from collections import OrderedDict
 from pathlib import Path
 
 from src.publishers.html import (
-    _format_market_data,
     _group_articles_by_category,
+    crypto_view,
     render_dashboard,
 )
 
@@ -51,58 +51,31 @@ def test_group_empty():
     assert len(result) == 0
 
 
-# --- _format_market_data ---
+# --- crypto_view ---
 
 
-def test_format_market_data_renames_symbols():
-    """Symbols get human-readable labels."""
-    base = {"data_type": "fred_series", "extra_json": None}
+def test_crypto_view_keeps_only_crypto_prices_and_gas():
+    """Rows left by the removed FRED, Finnhub and DeFi fetchers are never shown."""
     data = [
-        {"symbol": "DGS10", "value": 4.25, "change_pct": 0.05, **base},
-        {"symbol": "VIXCLS", "value": 18.5, "change_pct": -1.2, **base},
-        {
-            "symbol": "CHAIN_ETHEREUM",
-            "value": 55e9,
-            "change_pct": None,
-            "data_type": "chain_tvl",
-            "extra_json": None,
-        },
+        {"symbol": "DGS10", "value": 4.25, "change_pct": 0.05, "data_type": "fred_series"},
+        {"symbol": "DEFI_TVL", "value": 9e10, "change_pct": 1.0, "data_type": "defi_tvl"},
+        {"symbol": "CHAIN_ETHEREUM", "value": 5e10, "change_pct": None, "data_type": "chain_tvl"},
+        {"symbol": "SPY", "value": 450.0, "change_pct": 0.5, "data_type": "stock_quote"},
+        {"symbol": "BTC", "value": 67432.5, "change_pct": 2.35, "data_type": "crypto_price"},
+        {"symbol": "SOL", "value": 145.6, "change_pct": -1.2, "data_type": "crypto_price"},
+        {"symbol": "ETH_GAS", "value": 20.0, "change_pct": None, "data_type": "gas_price"},
     ]
-    formatted = _format_market_data(data)
-    symbols = [f["symbol"] for f in formatted]
-    assert "10Y Treasury" in symbols
-    assert "VIX" in symbols
-    assert "Ethereum" in symbols
+    view = crypto_view(data)
+    assert [c["symbol"] for c in view] == ["BTC", "SOL", "ETH gas"]
+    assert view[0]["value_label"] == "$67,432"
+    assert view[0]["change_label"] == "▲ up 2.4% in 24 h"
+    assert view[1]["change_label"] == "▼ down 1.2% in 24 h"
+    assert view[2]["value_label"] == "20 gwei"
+    assert view[2]["change_label"] == ""
 
 
-def test_format_market_data_parses_extra_json():
-    """Extra JSON field is parsed into dict."""
-    data = [
-        {
-            "symbol": "SPY",
-            "value": 450.0,
-            "change_pct": 0.5,
-            "data_type": "stock_quote",
-            "extra_json": '{"open": 448.0, "high": 452.0}',
-        }
-    ]
-    formatted = _format_market_data(data)
-    assert formatted[0]["extra"]["open"] == 448.0
-
-
-def test_format_market_data_handles_bad_json():
-    """Bad JSON in extra field doesn't crash."""
-    data = [
-        {
-            "symbol": "SPY",
-            "value": 450.0,
-            "change_pct": None,
-            "data_type": "stock_quote",
-            "extra_json": "not json",
-        }
-    ]
-    formatted = _format_market_data(data)
-    assert formatted[0]["extra"] == {}
+def test_crypto_view_empty():
+    assert crypto_view([]) == []
 
 
 # --- render_dashboard ---
@@ -121,10 +94,10 @@ def test_render_dashboard_produces_html(tmp_path):
     ]
     market_data = [
         {
-            "symbol": "SPY",
+            "symbol": "BTC",
             "value": 450.0,
             "change_pct": 1.5,
-            "data_type": "stock_quote",
+            "data_type": "crypto_price",
             "extra_json": None,
         }
     ]
@@ -142,8 +115,10 @@ def test_render_dashboard_produces_html(tmp_path):
 
     assert "Morning Brief" in html
     assert "Test Headline" in html
-    assert "SPY" in html
-    assert "450" in html
+    assert "<h2>Crypto</h2>" in html
+    assert "BTC" in html
+    assert "$450.00" in html
+    assert "Markets" not in html
     assert output.exists()
 
 

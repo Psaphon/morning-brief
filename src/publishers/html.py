@@ -381,43 +381,33 @@ def _group_articles_by_category(articles: list[dict[str, Any]]) -> OrderedDict:
     return ordered
 
 
-def _format_market_data(market_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Format market data for template rendering."""
-    formatted = []
+CRYPTO_TYPES = ("crypto_price", "gas_price")
+
+
+def crypto_view(market_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """CoinGecko prices and Etherscan gas for the small "Crypto" list; nothing else.
+
+    Each entry has ``symbol``, ``value_label`` and, for a price with a 24-hour change,
+    ``change_label`` with an arrow and a word (never colour alone).
+    """
+    out = []
     for item in market_data:
-        extra = {}
-        if item.get("extra_json"):
-            try:
-                extra = json.loads(item["extra_json"])
-            except (json.JSONDecodeError, TypeError):
-                pass
-
-        display_symbol = item["symbol"]
-        # Clean up display names
-        symbol_labels = {
-            "DGS2": "2Y Treasury",
-            "DGS10": "10Y Treasury",
-            "VIXCLS": "VIX",
-            "DEFI_TVL": "DeFi TVL",
-            "ETH_GAS": "ETH Gas",
-        }
-        display_symbol = symbol_labels.get(display_symbol, display_symbol)
-
-        # Strip CHAIN_ prefix
-        if display_symbol.startswith("CHAIN_"):
-            display_symbol = display_symbol[6:].title()
-
-        formatted.append(
-            {
-                "symbol": display_symbol,
-                "value": item.get("value", 0),
-                "change_pct": item.get("change_pct"),
-                "data_type": item.get("data_type"),
-                "extra": extra,
-            }
-        )
-
-    return formatted
+        if item.get("data_type") not in CRYPTO_TYPES or item.get("value") is None:
+            continue
+        value = float(item["value"])
+        if item["data_type"] == "gas_price":
+            symbol, value_label = "ETH gas", f"{value:,.0f} gwei"
+        else:
+            symbol = str(item.get("symbol", ""))
+            value_label = f"${value:,.0f}" if value >= 1000 else f"${value:,.2f}"
+        change = item.get("change_pct")
+        change_label = ""
+        if change is not None and item["data_type"] == "crypto_price":
+            word = "up" if change > 0 else "down" if change < 0 else "flat"
+            arrow = {"up": "▲", "down": "▼", "flat": "→"}[word]
+            change_label = f"{arrow} {word} {abs(change):.1f}% in 24 h"
+        out.append({"symbol": symbol, "value_label": value_label, "change_label": change_label})
+    return out
 
 
 def _collapse_duplicates(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -462,6 +452,7 @@ def render_dashboard(
     section_titles: dict[str, str] | None = None,
     dates_ahead: list[dict[str, Any]] | None = None,
     stack: list[dict[str, Any]] | None = None,
+    economy: dict[str, Any] | None = None,
 ) -> str:
     """Render the HTML dashboard.
 
@@ -495,6 +486,9 @@ def render_dashboard(
             compact list after the written sections. None or empty hides the list.
         stack: For the stack release lines (``fetchers.releases.build``), shown after
             Dates ahead. None or empty hides the block.
+        economy: The economy block (``economy.glance.build_glance``); None hides it.
+        market_data: Stored market rows; only crypto prices and gas are shown, as a
+            small "Crypto" list, and none hides it.
     """
     titles = load_section_titles() if section_titles is None else section_titles
     env = Environment(
@@ -529,7 +523,7 @@ def render_dashboard(
     if labels_by_id:
         collapsed = [{**a, "interest_labels": labels_by_id.get(a.get("id"), [])} for a in collapsed]
     categories = _group_articles_by_category(collapsed + headline_items)
-    formatted_market = _format_market_data(market_data)
+    crypto = crypto_view(market_data)
 
     # Build articles_by_id — include per-article HMAC sigs when key is present
     articles_by_id: dict[str, dict[str, Any]] = {}
@@ -574,7 +568,8 @@ def render_dashboard(
         total_articles=len(articles),
         section_count=section_count,
         categories=categories,
-        market_data=formatted_market,
+        crypto=crypto,
+        economy=economy,
         health_checks=health_checks,
         art=art_block(art),
         briefing=briefing,

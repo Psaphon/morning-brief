@@ -98,8 +98,6 @@ def _filing_facts_config() -> FilingFactsConfig:
 
 @dataclass
 class APIKeys:
-    finnhub: str = ""
-    fred: str = ""
     coingecko: str = ""
     etherscan: str = ""
     sendgrid: str = ""
@@ -198,6 +196,8 @@ class Config:
     database_path: Path = Path("data/morning_brief.db")
     feeds_path: Path = Path("docs/FEEDS.md")
     deploy_enabled: bool = False
+    # Economy at a glance (src/economy/): public U.S. government data, no key.
+    economy_enabled: bool = True
     deploy_branch: str = "gh-pages"
     dashboard_hmac_key: str = ""
     signals_enabled: bool = False
@@ -352,8 +352,6 @@ def load_config() -> Config:
         ),
         writer=_writer_config(),
         api_keys=APIKeys(
-            finnhub=os.environ.get("FINNHUB_API_KEY", ""),
-            fred=os.environ.get("FRED_API_KEY", ""),
             coingecko=os.environ.get("COINGECKO_API_KEY", ""),
             etherscan=os.environ.get("ETHERSCAN_API_KEY", ""),
             sendgrid=os.environ.get("SENDGRID_API_KEY", ""),
@@ -361,6 +359,8 @@ def load_config() -> Config:
         output_dir=Path(os.environ.get("OUTPUT_DIR", "data/output")),
         database_path=Path(os.environ.get("DATABASE_PATH", "data/morning_brief.db")),
         deploy_enabled=os.environ.get("DEPLOY_ENABLED", "").lower() in ("1", "true", "yes"),
+        economy_enabled=os.environ.get("ECONOMY_ENABLED", "true").strip().lower()
+        not in ("0", "false", "no", "off"),
         deploy_branch=os.environ.get("DEPLOY_BRANCH", "gh-pages"),
         dashboard_hmac_key=os.environ.get("DASHBOARD_HMAC_KEY", ""),
         signals_enabled=os.environ.get("SIGNALS_ENABLED", "").lower() in ("1", "true", "yes"),

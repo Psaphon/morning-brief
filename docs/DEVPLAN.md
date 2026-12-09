@@ -2014,42 +2014,85 @@ Blogs, essays, newsletters and Show-HN-style posts get a light-touch Reading sec
 
 **Branch:** `feature/economy-glance`
 **Depends on:** none
-**Status:** Ready (supervised)
+**Status:** Complete
 **Requires:** both
 
 ### Goal
 
-Replace the DeFi TVL block with a short "Economy at a glance": a few indicators shown as direction and change, plus a 2–3 sentence plain-language read. No ticker board.
+Replace the DeFi TVL "Markets" block with a short "Economy at a glance": six indicators from
+public-domain U.S. government data fetched without a key (Treasury, Federal Reserve H.10, EIA, BLS),
+each shown as level, direction and change with a sparkline, plus 2–3 plain sentences built in code
+from fixed templates. No model call, no ticker board, no key.
 
 ### Acceptance Criteria
 
-- [ ] **Series:** fetched from the FRED API, listed in config. Defaults: daily S&P 500 (`SP500`), 10-year Treasury (`DGS10`), VIX (`VIXCLS`), WTI oil (`DCOILWTICO`), broad dollar index (`DTWEXBGS`) and Bitcoin (`CBBTCUSD`). Release-day series (`CPIAUCSL`, `UNRATE`, `GDP`) appear only on a day a new observation lands.
-- [ ] **Computation:** code computes 1-week and 1-month change and direction. Against fixture JSON served by a stub, the built section shows the correct percentages.
-- [ ] **Sparklines:** a 30-day inline SVG sparkline per indicator, generated at build.
-- [ ] **Plain-language read:** written by the local model from the computed directions only. The validator drops any sentence whose direction word contradicts the computed sign (tested).
-- [ ] **Redistribution:** the PM checks each default series' FRED notes. Restricted series are dropped, or shown as direction only with no values, as `config` marks them.
-- [ ] **Key handling:** the key is read via the same host-only path as the writer credential. A missing key or an unreachable FRED skips the section with a logged warning, exit 0.
-- [ ] **TVL removed:** the TVL block and its fetcher are removed
-- [ ] [HUMAN] FRED key placed in SECRETS; one live run shows the section
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] **Sources:** `src/economy/sources.py` has one async fetcher per source (Treasury daily yield
+  curve CSV, Fed H.10 broad dollar CSV, EIA gas/diesel RSS, BLS v2 JSON), each limited to 20 s and
+  2 MB, https and the same host after redirects (followed by hand, parsed host compared). Parsing is
+  strict and by column or series name; `ND`, `-` and empty cells are skipped. A failure, changed
+  format or a value outside the series' range in `config/economy.toml` drops that series for the
+  day with a warning. Early in January the previous year's Treasury file is fetched too.
+- [x] **Store:** `economy_observations (series, date, value, first_seen)`, created in place on an
+  existing database, kept 400 days; revisions update the value and keep `first_seen`. Gasoline
+  history builds up from it. A source that fails shows its stored value while it is no older than
+  10 days (daily), 14 (weekly) or 50 (monthly, counted from the month's end). BLS is requested at
+  most once per series a day (`meta` key `economy:bls_day:<series>`), so a same-day re-run uses
+  stored values. The CPI 12-month change is computed at fetch time (the reply holds three years)
+  and stored as `cpi_12m`.
+- [x] **Glance** (`src/economy/glance.py`, pure): 10-year and 2-year yields with 1-week and 1-month
+  change in percentage points; dollar and gasoline in percent (gasoline also shows the price),
+  against the observation nearest 7 and 30 days earlier within 4 days, else no figure. Inflation
+  and unemployment show level and previous month every day, marked "new" for 3 days after a new
+  month first arrives (not on a series' first load). Direction up/down/flat with a flat band per
+  series in config. Every indicator carries its date; one with no valid or fresh data is left out;
+  the block is hidden with fewer than 2.
+- [x] **Read:** 2 or 3 sentences from templates: a new release first, then the largest move
+  relative to its flat band; a quiet week says so. The only everyday meaning given is that a
+  higher (lower) Treasury yield tends to push mortgage rates up (down). No advice, forecasts or
+  causes. Every template agrees with its computed sign (tested for every series and direction).
+- [x] **Sparklines:** inline SVG, last 30 days (daily) or last 12 points (weekly, monthly), at least
+  5 points, no scripts, `role="img"` with an `aria-label` and `<title>`.
+- [x] **Render:** "Economy at a glance" where "Markets" was, on the page and terminal; direction by
+  arrow and word; a source line credits the U.S. Treasury, Federal Reserve, EIA and BLS.
+- [x] **Removed:** DeFi Llama TVL and chain fetcher, its rows and tests; the unused FRED and Finnhub
+  fetcher (`src/fetchers/financial.py`) and their keys. CoinGecko prices and Etherscan gas, when
+  present, show as a small "Crypto" list; old FRED/DeFi rows in `market_data` are never shown.
+- [x] `ECONOMY_ENABLED` (default true); `last_run.json` has `economy: {shown, failed}`; never fatal.
+- [x] The signals golden output is unchanged and no generate calls are added (tested end to end).
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/economy/fred.py` | Create | fetch and cache series |
-| `src/economy/glance.py` | Create | changes, directions, sparklines, read |
-| `config/economy.toml` | Create | series list and redistribution flags |
-| `src/fetchers/crypto.py` | Modify | remove `fetch_defi_llama_tvl` only; CoinGecko prices and gas stay |
-| `src/publishers/html.py` | Modify | drop the TVL block, add the glance strip |
-| `templates/dashboard.html` + `src/publishers/html.py` | Modify | glance strip |
+| `src/economy/sources.py` | Create | guarded HTTP, strict parsers, one fetcher per source, config loader |
+| `src/economy/glance.py` | Create | changes, directions, staleness, "new", sparklines, template read |
+| `src/economy/run.py` | Create | fetch, store and build; BLS once a day; `EconomyRun` metadata |
+| `config/economy.toml` | Create | series, plausible ranges, indicators, flat bands, staleness limits |
+| `src/db.py` | Modify | `economy_observations` table and helpers; crypto-only market rows |
+| `src/fetchers/crypto.py` | Modify | remove `fetch_defi_llama_tvl` |
+| `src/fetchers/financial.py` | Delete | FRED and Finnhub, unused |
+| `src/config.py` | Modify | `ECONOMY_ENABLED`; drop the FRED and Finnhub keys |
+| `src/main.py`, `src/cli.py` | Modify | run the block in Stage 1; pass it to the page and terminal |
+| `src/publishers/html.py`, `templates/dashboard.html` | Modify | economy block and small Crypto list in place of Markets |
+| `src/publishers/terminal.py` | Modify | economy panel and Crypto table |
 | `tests/test_economy.py` | Create | criteria above |
+| `tests/test_crypto.py`, `tests/test_publishers.py`, `tests/test_signals_golden.py` | Modify | DeFi and market tests removed; golden harness stubs the economy step |
+| `tests/test_financial.py` | Delete | fetcher removed |
 
 ### Key Decisions
 
-- **One provider:** FRED alone, with one free key, rather than several market APIs.
-- **Direction first:** directions and percentages come before raw prices. That fits a shareable page and eases redistribution limits.
+- **Public-domain government sources, no key:** FRED's terms bar storing or archiving its content
+  and the page is committed to a public branch daily; its S&P 500, VIX and Bitcoin series need their
+  owners' permission. Treasury, the Fed, EIA and BLS publish public-domain data without a key.
+- **Templates, not a model:** the read is chosen from computed directions, so it cannot contradict
+  a sign, and the run adds no generate calls.
+- **Points for yields, percent for prices:** a yield's change in percent misleads.
+- **Derived 12-month CPI change stored at fetch time:** the 400-day retention is too short to keep
+  the year-earlier index month. A month whose year-earlier value BLS lacks (October 2025, `-`) has no
+  12-month figure.
+- **Direction first:** arrow and word, never colour alone.
 
 ## Feature: art-of-the-day
 

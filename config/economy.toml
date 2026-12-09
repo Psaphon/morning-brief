@@ -1,0 +1,114 @@
+# Economy at a glance (src/economy/): public U.S. government data, no keys.
+#
+# [series.*]     what each source yields. A fetched value outside [min, max] is
+#                implausible: that series is dropped for the day with a warning and
+#                its stored value is shown while it is fresh enough.
+#                frequency: daily | weekly | monthly (sets the staleness limit and
+#                the sparkline length).
+# [indicators.*] what the block shows, in this order. flat_band: a change smaller
+#                than this (in the indicator's change unit) reads as "flat".
+#                change_unit: "points" (percentage points) or "percent".
+# [limits]       days a stored value may be shown when its source fails. Age is
+#                counted from the observation date (the end of the month for
+#                monthly series).
+
+[limits]
+daily = 10
+weekly = 14
+monthly = 50
+
+[series.treasury_10y]
+source = "treasury"
+column = "10 Yr"
+frequency = "daily"
+min = 0.0
+max = 20.0
+
+[series.treasury_2y]
+source = "treasury"
+column = "2 Yr"
+frequency = "daily"
+min = 0.0
+max = 20.0
+
+[series.dollar_broad]
+source = "fed_h10"
+column = "JRXWTFB_N.B"
+frequency = "daily"
+min = 50.0
+max = 250.0
+
+[series.gasoline_regular]
+source = "eia_gasoline"
+frequency = "weekly"
+min = 1.0
+max = 10.0
+
+[series.CUUR0000SA0]
+source = "bls"
+frequency = "monthly"
+min = 100.0
+max = 1000.0
+
+# The 12-month change in percent, computed when CUUR0000SA0 is fetched (the reply holds
+# three years; the stored index is kept only 400 days, too short to compute it later).
+[series.cpi_12m]
+source = "derived"
+from = "CUUR0000SA0"
+frequency = "monthly"
+min = -20.0
+max = 50.0
+
+[series.CUSR0000SA0]
+source = "bls"
+frequency = "monthly"
+min = 100.0
+max = 1000.0
+
+[series.LNS14000000]
+source = "bls"
+frequency = "monthly"
+min = 0.0
+max = 30.0
+
+[indicators.ten_year]
+series = "treasury_10y"
+label = "10-year Treasury yield"
+kind = "rate"
+change_unit = "points"
+flat_band = 0.05
+
+[indicators.two_year]
+series = "treasury_2y"
+label = "2-year Treasury yield"
+kind = "rate"
+change_unit = "points"
+flat_band = 0.05
+
+[indicators.dollar]
+series = "dollar_broad"
+label = "Broad dollar index"
+kind = "index"
+change_unit = "percent"
+flat_band = 0.5
+
+[indicators.gasoline]
+series = "gasoline_regular"
+label = "Regular gasoline, U.S. average"
+kind = "price"
+change_unit = "percent"
+flat_band = 1.0
+
+[indicators.inflation]
+series = "cpi_12m"
+label = "Inflation, 12 months"
+kind = "yoy"
+change_unit = "points"
+flat_band = 0.1
+
+[indicators.unemployment]
+series = "LNS14000000"
+label = "Unemployment rate"
+kind = "rate_monthly"
+change_unit = "points"
+flat_band = 0.1

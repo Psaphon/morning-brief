@@ -60,21 +60,37 @@
             color: var(--accent);
         }
 
-        /* Market data */
-        .market-grid {
+        /* Economy at a glance: direction by arrow and word, never colour alone */
+        .economy-read { margin: 0 0 0.75rem; line-height: 1.5; }
+        .economy-list {
+            list-style: none; margin: 0; padding: 0;
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
             gap: 0.5rem;
         }
-        .market-card {
+        .economy-item {
             background: var(--bg);
             border: 1px solid var(--border);
             border-radius: 6px;
             padding: 0.5rem 0.75rem;
         }
-        .market-card .symbol { font-weight: 600; font-size: 0.85rem; }
-        .market-card .value { font-size: 1rem; }
-        .market-card .change { font-size: 0.8rem; }
+        .economy-head { display: flex; gap: 0.4rem; align-items: baseline; flex-wrap: wrap; }
+        .economy-label { font-weight: 600; font-size: 0.85rem; }
+        .economy-date { color: var(--muted); font-size: 0.75rem; margin-left: auto; }
+        .economy-new {
+            font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+            border: 1px solid currentColor; border-radius: 4px; padding: 0 0.25rem;
+        }
+        .economy-body { display: flex; gap: 0.5rem; align-items: center; margin: 0.25rem 0; }
+        .economy-value { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+        .economy-dir { font-size: 0.85rem; }
+        .economy-body .sparkline { margin-left: auto; color: var(--accent); overflow: visible; }
+        .economy-changes { color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+        .economy-source { color: var(--muted); font-size: 0.7rem; margin: 0.75rem 0 0; }
+        .crypto-list { list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+        .crypto-list li { margin: 4px 0; }
+        .crypto-list .name { font-weight: 600; }
+        .crypto-list .change { color: var(--muted); }
         .up { color: var(--green); }
         .down { color: var(--red); }
 
@@ -354,7 +370,7 @@
 
         @media (max-width: 480px) {
             body { padding: 0.5rem; }
-            .market-grid { grid-template-columns: repeat(2, 1fr); }
+            .economy-list { grid-template-columns: 1fr; }
         }
     </style>
 </head>
@@ -392,30 +408,52 @@
     </div>
     {% endif %}
 
-    {% if market_data %}
-    <div class="section">
-        <h2>Markets</h2>
-        <div class="market-grid">
-            {% for item in market_data %}
-            <div class="market-card">
-                <div class="symbol">{{ item.symbol }}</div>
-                <div class="value">
-                    {% if item.value >= 1000 %}
-                        ${{ "{:,.0f}".format(item.value) }}
-                    {% elif item.value >= 1 %}
-                        ${{ "{:,.2f}".format(item.value) }}
-                    {% else %}
-                        {{ "{:,.4f}".format(item.value) }}
+    {% if economy %}
+    <div class="section economy">
+        <h2>Economy at a glance</h2>
+        {% if economy.read %}
+        <p class="economy-read">{{ economy.read | join(" ") }}</p>
+        {% endif %}
+        <ul class="economy-list">
+            {% for i in economy.indicators %}
+            <li class="economy-item">
+                <div class="economy-head">
+                    <span class="economy-label">{{ i.label }}</span>
+                    {% if i.is_new %}<span class="economy-new">new</span>{% endif %}
+                    <span class="economy-date">{{ i.date_label }}</span>
+                </div>
+                <div class="economy-body">
+                    <span class="economy-value">{{ i.value_label }}</span>
+                    {% if i.direction %}
+                    <span class="economy-dir">{{ i.arrow }} {{ i.direction }}</span>
+                    {% endif %}
+                    {% if i.sparkline %}
+                    <svg class="sparkline" viewBox="0 0 {{ i.sparkline.width }} {{ i.sparkline.height }}" width="{{ i.sparkline.width }}" height="{{ i.sparkline.height }}" role="img" aria-label="{{ i.sparkline.label }}"><title>{{ i.sparkline.label }}</title><polyline points="{{ i.sparkline.points }}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/><circle cx="{{ i.sparkline.end_x }}" cy="{{ i.sparkline.end_y }}" r="2.5" fill="currentColor"/></svg>
                     {% endif %}
                 </div>
-                {% if item.change_pct is not none %}
-                <div class="change {{ 'up' if item.change_pct >= 0 else 'down' }}">
-                    {{ "{:+.2f}".format(item.change_pct) }}%
+                <div class="economy-changes">
+                    {% if i.frequency == "monthly" %}
+                    {% if i.previous %}{{ i.previous.month }}: {{ i.previous.label }} ({{ i.change_label }}){% endif %}
+                    {% if i.sa_month_change is defined %}· {{ "{:+.1f}".format(i.sa_month_change) }}% in the month, seasonally adjusted{% endif %}
+                    {% else %}
+                    1 week: {{ i.week_label }} · 1 month: {{ i.month_label }}
+                    {% endif %}
                 </div>
-                {% endif %}
-            </div>
+            </li>
             {% endfor %}
-        </div>
+        </ul>
+        <p class="economy-source">{{ economy.source }}</p>
+    </div>
+    {% endif %}
+
+    {% if crypto %}
+    <div class="section crypto">
+        <h2>Crypto</h2>
+        <ul class="crypto-list">
+            {% for c in crypto %}
+            <li><span class="name">{{ c.symbol }}</span> {{ c.value_label }}{% if c.change_label %} <span class="change">{{ c.change_label }}</span>{% endif %}</li>
+            {% endfor %}
+        </ul>
     </div>
     {% endif %}
 

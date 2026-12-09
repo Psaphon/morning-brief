@@ -26,6 +26,17 @@ def cli() -> None:
     )
 
 
+def _economy_from_db(config, db):
+    """The economy block from stored observations (no fetch); None when off or thin."""
+    if not config.economy_enabled:
+        return None
+    from datetime import datetime, timezone
+
+    from .economy.run import build_from_db
+
+    return build_from_db(db, datetime.now(timezone.utc).date())
+
+
 def _reader_articles(config, db) -> list[dict]:
     """Today's articles as the pipeline shows them: reader lane, routed to sections.
 
@@ -74,8 +85,9 @@ def dashboard(output: str | None) -> None:
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
         art = db.get_todays_art()
+        economy = _economy_from_db(config, db)
 
-        if not articles and not market_data:
+        if not articles and not market_data and not economy:
             click.echo("No data found. Run the pipeline first: python -m src.main")
             sys.exit(1)
 
@@ -88,6 +100,7 @@ def dashboard(output: str | None) -> None:
         render_dashboard(
             articles=articles,
             market_data=market_data,
+            economy=economy,
             health_checks=health_checks,
             art=art,
             briefing=briefing,
@@ -118,14 +131,16 @@ def view(limit: int) -> None:
         market_data = db.get_latest_market_data()
         health_checks = db.get_latest_health_checks()
         art = db.get_todays_art()
+        economy = _economy_from_db(config, db)
 
-        if not articles and not market_data:
+        if not articles and not market_data and not economy:
             click.echo("No data found. Run the pipeline first: python -m src.main")
             sys.exit(1)
 
         render_terminal(
             articles=articles,
             market_data=market_data,
+            economy=economy,
             health_checks=health_checks,
             art=art,
             max_articles_per_category=limit,
