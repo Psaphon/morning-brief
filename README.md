@@ -173,9 +173,11 @@ is the heading readers see instead (page and terminal), for example `title = "Te
 rendering, so models still get the name and briefings stored before a title was set show it too. An
 empty or non-string `title` is a config error.
 
-Sections are ordered by the highest interest score (`MORNING_BRIEF_INTERESTS`) among their
-articles, counting those written as stories; ties, and every section when there are no keywords,
-keep the order they had before, and Reading stays in place. The order is fixed when the brief is written, so
+Sections follow the order of `config/sections.toml` (`SECTION_ORDER=fixed`, the default).
+With `SECTION_ORDER=interest` they are ordered by the highest interest score
+(`MORNING_BRIEF_INTERESTS`) among their articles, counting those written as stories; ties, and
+every section when there are no keywords, keep the order they had before. Reading stays in place
+either way. The order is fixed when the brief is written, so
 the page, the terminal and a same-day re-run agree. In each section's "Sources (N)" list, a source
 with duplicate coverage (`duplicate_of`, followed through chains) lists the other outlets as "also
 covered by" links.

@@ -206,6 +206,8 @@ class Config:
     freshness_days: int = 4
     min_body_words: int = 150
     headlines_list: bool = True
+    # SECTION_ORDER: "fixed" (config/sections.toml order) or "interest" (interest score).
+    section_order: str = "fixed"
     feeds_overlay: Path | None = None
     validator_mode: str = "enforce"
     # QUALIFIER_CHECK: what a number used without its condition does (validators/qualifiers.py).
@@ -372,6 +374,9 @@ def load_config() -> Config:
         min_body_words=min_body_words(),
         headlines_list=os.environ.get("HEADLINES_LIST", "true").strip().lower()
         not in ("0", "false", "no", "off"),
+        section_order="interest"
+        if os.environ.get("SECTION_ORDER", "").strip().lower() == "interest"
+        else "fixed",
         feeds_overlay=Path(v) if (v := os.environ.get("MORNING_BRIEF_FEEDS_OVERLAY")) else None,
         validator_mode=_validator_mode(),
         qualifier_check=_qualifier_check(),

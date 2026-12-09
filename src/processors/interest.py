@@ -146,6 +146,33 @@ def filter_by_feed_minimum(
 READING = "Reading"
 
 
+def order_sections(
+    groups: dict[str, list[dict[str, Any]]],
+    interests: Interests | None,
+    mode: str,
+    fixed: list[str] | None = None,
+    *,
+    pinned: str = READING,
+) -> dict[str, list[dict[str, Any]]]:
+    """*groups* in page order: ``fixed`` (the section list's order, default) or ``interest``.
+
+    Fixed: sections in *fixed* order (``config/sections.toml``); names not in it keep their
+    order after the listed ones, and *pinned* stays where it is.
+    """
+    if mode == "interest":
+        return order_by_interest(groups, interests, pinned=pinned)
+    if not fixed or len(groups) < 2:
+        return groups
+    rank = {name: i for i, name in enumerate(fixed)}
+    names = list(groups)
+    order = sorted(
+        (n for n in names if n != pinned), key=lambda n: rank.get(n, len(rank) + names.index(n))
+    )
+    if pinned in groups:
+        order.insert(names.index(pinned), pinned)
+    return {name: groups[name] for name in order}
+
+
 def order_by_interest(
     groups: dict[str, list[dict[str, Any]]],
     interests: Interests | None,

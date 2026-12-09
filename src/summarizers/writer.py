@@ -16,7 +16,8 @@ import httpx
 
 from ..config import Config
 from ..http import make_client
-from ..processors.interest import Interests, order_by_interest
+from ..processors.interest import Interests, order_sections
+from ..processors.lanes import load_sections
 from ..stories.store import StoryPlan, StoryRun
 from ..stories.writer import write_stories
 from ..validators.grounding import ValidatorRun
@@ -137,6 +138,15 @@ def _with_stats(segment: dict, stats: dict) -> dict:
     return {**segment, "stats": stats}
 
 
+def _fixed_order() -> list[str]:
+    """Section names in ``config/sections.toml`` order; [] if the file is unusable."""
+    try:
+        return load_sections().display_order()
+    except (OSError, ValueError):
+        logger.exception("Sections file unusable; sections keep today's order")
+        return []
+
+
 async def write_sections(
     db,
     config: Config,
@@ -186,7 +196,9 @@ async def write_sections(
 
     articles = with_details(db, db.get_todays_articles(), today)
     # Page order is decided here, once: the saved segments keep it.
-    sections = order_by_interest(_group_by_section(articles), interests)
+    sections = order_sections(
+        _group_by_section(articles), interests, config.section_order, _fixed_order()
+    )
     if not sections:
         logger.info("No summaries available for daily briefing")
         return None

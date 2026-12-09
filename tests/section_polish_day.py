@@ -128,6 +128,8 @@ def make_config(
         ollama=OllamaConfig(host=ollama.url, **(ollama_opts or {})),
         writer=w,
         stories=StoryConfig(),
+        # These fixtures test the interest order; the default is the fixed order.
+        section_order="interest",
     )
 
 
