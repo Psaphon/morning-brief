@@ -110,6 +110,28 @@ def test_trim_does_not_split_on_abbreviations():
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        # Both cut short on the live page, 2026-12-10.
+        (
+            "U.S. Sen.-elect Ana Vale, a Kansas Democrat, spoke to reporters on Wednesday, "
+            "Dec. 9. She said more. A third sentence.",
+            "U.S. Sen.-elect Ana Vale, a Kansas Democrat, spoke to reporters on Wednesday, "
+            "Dec. 9. She said more.",
+        ),
+        (
+            "Democrats introduced a bill on Tuesday. The bill, sponsored by U.S. Rep. Tom "
+            "Reed, would fund care. More text.",
+            "Democrats introduced a bill on Tuesday. The bill, sponsored by U.S. Rep. Tom "
+            "Reed, would fund care.",
+        ),
+    ],
+)
+def test_trim_keeps_month_title_and_initialism_abbreviations_inside_a_sentence(text, kept):
+    assert trim_words(text, 80) == kept
+
+
 # --- parse_extraction --------------------------------------------------------
 
 

@@ -20,7 +20,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..summarizers.schema import _SENTENCE_SPLIT_RE
+from ..summarizers.schema import split_text_sentences
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +42,8 @@ _EDGE_PUNCT = " \t.,;:!?\"'()[]{}‘’“”—–*_"
 
 
 def split_sentences(text: str) -> list[str]:
-    """Split *text* into sentences; "U.S. officials" stays in one sentence."""
-    text = " ".join(text.split())
-    return [s for s in _SENTENCE_SPLIT_RE.split(text) if s]
+    """Split *text* into sentences; "U.S. officials" and "Dec. 9" stay in one sentence."""
+    return split_text_sentences(text)
 
 
 def _digit_groups(text: str) -> set[str]:
