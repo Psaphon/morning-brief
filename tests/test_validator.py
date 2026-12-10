@@ -52,6 +52,22 @@ def test_split_keeps_abbreviations_together():
     ]
 
 
+def test_split_keeps_abbreviations_but_still_ends_real_sentences():
+    assert split_sentences("He met Gov. Tom Reed in St. Louis on Dec. 9. Then he left.") == [
+        "He met Gov. Tom Reed in St. Louis on Dec. 9.",
+        "Then he left.",
+    ]
+    assert split_sentences("Sales rose in the U.S. Revenue fell in Europe.") == [
+        "Sales rose in the U.S.",
+        "Revenue fell in Europe.",
+    ]
+    assert split_sentences("It closed in Dec. The new year began.") == [
+        "It closed in Dec.",
+        "The new year began.",
+    ]
+    assert split_sentences("The firm is Acme Co. It grew.") == ["The firm is Acme Co.", "It grew."]
+
+
 def test_split_ends_a_sentence_after_a_closing_quote():
     text = 'Reed said: "This is right." Vale said it was "too high." \u201cNo,\u201d Reed replied.'
     assert split_sentences(text) == [
