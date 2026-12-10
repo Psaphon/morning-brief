@@ -603,6 +603,20 @@ def test_split_cited_chunks_edge_cases():
     assert split_cited_chunks("A. [[]]") == [("A.", [])]
 
 
+def test_split_cited_chunks_marker_before_the_period():
+    # Seen live 2026-12-10: the whole section lost every chunk to the cutoff rule.
+    text = (
+        'Bitcoin rose above $50,000 [[3]]. Glassnode said "it held" [[4]].'
+        "\n\nETFs drew $214 million [[5]]."
+    )
+    assert split_cited_chunks(text) == [
+        ("Bitcoin rose above $50,000.", [3]),
+        ('Glassnode said "it held".', [4]),
+        ("\n\nETFs drew $214 million.", [5]),
+    ]
+    assert split_cited_chunks("A [[1]]?” Then B. [[2]]") == [("A?”", [1]), ("Then B.", [2])]
+
+
 def test_check_chunk_uses_the_union_of_sources():
     sources = ["Orion Corp ships 100 widgets.", "Delta Labs expects 21 gadgets."]
     assert check_chunk("Orion Corp ships 100 widgets and Delta Labs 21.", sources) is None

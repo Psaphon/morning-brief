@@ -376,3 +376,28 @@ def test_unnamed_source_needs_attribution_but_not_to_a_known_person():
     assert check("The Example Post reported that the strike killed two civilians.") is None
     assert check("The strike killed two civilians.") == "misattribution"
     assert check("Holt said the strike killed two civilians.") == "misattribution"
+
+
+def test_contend_and_similar_verbs_attribute_a_claim():
+    claim = {
+        "text": "the case is not about whether the owner can host small prayer groups at home",
+        "speaker": "the defendants",
+        "subject": "the owner",
+        "kind": "reported",
+    }
+    for verb in ("contend", "maintain", "wrote", "testified"):
+        sentence = (
+            f"The defendants {verb} the case is not about whether the owner can host small "
+            "prayer groups at home."
+        )
+        assert check_chunk_attribution(sentence, [], [claim]) is None, verb
+
+
+def test_two_quoted_speakers_in_a_row_are_each_credited():
+    claims = [
+        {"text": "This is the right call.", "speaker": "Tom Reed", "subject": "", "kind": "quoted"},
+        {"text": "We are out of time.", "speaker": "Ana Vale", "subject": "", "kind": "quoted"},
+    ]
+    people = [{"name": "Tom Reed", "role": "speaker"}, {"name": "Ana Vale", "role": "leader"}]
+    text = 'Tom Reed said: "This is the right call." Ana Vale said: "We are out of time."'
+    assert check_chunk_attribution(text, people, claims) is None

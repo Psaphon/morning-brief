@@ -168,9 +168,105 @@ SENTIMENT_VALUES = (-1, 0, 1)
 MAX_SENTENCES = 2
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# A sentence ends at . ! ? followed by whitespace and a capital, digit or opening
-# quote/bracket. Requiring that start keeps "U.S. officials" in one sentence.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
+# A sentence ends at . ! ? (optionally closed by a quote or bracket) followed by
+# whitespace and a capital, digit or opening quote/bracket. Requiring that start keeps
+# "U.S. officials" in one sentence. Without the closing-quote case, 'said: "Done." Reed
+# said ...' was one sentence, and the attribution check credited Reed's claim to the
+# first speaker (2026-12-10: 4 of 12 politics chunks dropped).
+_SENTENCE_SPLIT_RE = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"'”’)\]]))\s+(?=[\"'“‘(\[]?[A-Z0-9])")
+
+# A piece ending in one of these is not a sentence end; it joins the next piece.
+# Months join only before a digit ("Dec. 9"); titles always ("Rep. Lois Frankel");
+# initialisms ("U.S.") before a title or a name word ("U.S. Rep. ...",
+# "U.S. District Judge ..."), but not before a new sentence ("U.S. Sales rose").
+_MONTH_ABBR = ("Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec")
+_TITLE_ABBR = (  # only words that come before a name, never at a sentence's end
+    "Sen",
+    "Rep",
+    "Gov",
+    "Lt",
+    "Gen",
+    "Col",
+    "Sgt",
+    "Capt",
+    "Adm",
+    "Cmdr",
+    "Dr",
+    "Mr",
+    "Mrs",
+    "Ms",
+    "Prof",
+    "Rev",
+    "Hon",
+    "Sec",
+    "Pres",
+    "Supt",
+    "Det",
+    "St",
+    "Ft",
+    "Mt",
+)
+_MONTH_END_RE = re.compile(rf"\b(?:{'|'.join(_MONTH_ABBR)})\.$")
+_TITLE_END_RE = re.compile(rf"(?:^|[\s(])(?:{'|'.join(_TITLE_ABBR)})\.$")
+_INITIALISM_END_RE = re.compile(r"\b(?:[A-Z]\.){2,}$")
+_TITLE_START_RE = re.compile(rf"^(?:{'|'.join(_TITLE_ABBR)})\.(?:\s|-|$)")
+# Words that follow an initialism inside a name ("U.S. District Judge", "U.S. Senate").
+# A plain capitalised name is not enough: "... in the U.S. Harbor Freight said" is two
+# sentences.
+_INITIALISM_NAME_WORDS = (
+    "District",
+    "Attorney",
+    "Attorneys",
+    "Supreme",
+    "Senate",
+    "House",
+    "Army",
+    "Navy",
+    "Air",
+    "Marine",
+    "Marines",
+    "Coast",
+    "Department",
+    "Embassy",
+    "Treasury",
+    "Postal",
+    "Open",
+    "Court",
+    "Circuit",
+    "Customs",
+    "Border",
+    "Space",
+    "Forest",
+    "Census",
+)
+_NAME_START_RE = re.compile(rf"^(?:{'|'.join(_INITIALISM_NAME_WORDS)})\b")
+
+
+def split_text_sentences(text: str) -> list[str]:
+    """Sentences of *text*, whitespace collapsed; abbreviations do not end a sentence.
+
+    "Wednesday, Dec. 9", "sponsored by U.S. Rep. Lois Frankel" and "Sen. Ana Vale" stay
+    in one sentence. Before this, a two-sentence summary was cut at "Dec." or "U.S."
+    """
+    out: list[str] = []
+    for piece in _SENTENCE_SPLIT_RE.split(" ".join(text.split())):
+        if not piece:
+            continue
+        if out and _joins(out[-1], piece):
+            out[-1] = f"{out[-1]} {piece}"
+        else:
+            out.append(piece)
+    return out
+
+
+def _joins(before: str, piece: str) -> bool:
+    if _TITLE_END_RE.search(before):
+        return True
+    if _MONTH_END_RE.search(before):
+        return piece[:1].isdigit()
+    if _INITIALISM_END_RE.search(before):
+        return bool(_TITLE_START_RE.match(piece) or _NAME_START_RE.match(piece))
+    return False
 
 
 # Page-chrome counts a site prints around an article ("66 images, 0 videos", "1,200 words",
@@ -188,9 +284,7 @@ def is_page_chrome(text: str) -> bool:
 
 def _drop_page_chrome(text: str) -> str:
     """*text* without page-chrome sentences."""
-    return " ".join(
-        s for s in _SENTENCE_SPLIT_RE.split(" ".join(text.split())) if not is_page_chrome(s)
-    )
+    return " ".join(s for s in split_text_sentences(text) if not is_page_chrome(s))
 
 
 class ExtractionError(ValueError):
@@ -204,7 +298,7 @@ def trim_words(text: str, max_words: int, max_sentences: int = MAX_SENTENCES) ->
     over the limit, hard-cuts it at *max_words* words.
     """
     text = " ".join(text.split())
-    sentences = _SENTENCE_SPLIT_RE.split(text)[:max_sentences]
+    sentences = split_text_sentences(text)[:max_sentences]
 
     kept: list[str] = []
     words = 0

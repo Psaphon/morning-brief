@@ -42,7 +42,9 @@ _STOPWORDS = frozenset(
 _SPEECH_RE = re.compile(
     r"\b(?:said|says|say|told|tells|stated|states|claimed|claims|argued|argues|warned|warns|"
     r"announced|announces|insisted|insists|added|adds|noted|notes|called|calls|described|"
-    r"describes|criticized|criticised|praised|blamed|denied|denies)\b",
+    r"describes|criticized|criticised|praised|blamed|denied|denies|contend|contends|"
+    r"contended|maintain|maintains|maintained|alleged|alleges|asserted|asserts|wrote|writes|"
+    r"testified)\b",
     re.IGNORECASE,
 )
 _REPORTED_RE = re.compile(r"\b(?:reported|reports|according to)\b", re.IGNORECASE)

@@ -42,6 +42,8 @@ DROP_REASONS = ("uncited", "unknown_id", "number", "name", "banned")
 ATTRIBUTION_REASONS = ("misattribution", "no_role")
 
 _MARKER_RE = re.compile(r"\[\[([^\[\]]*)\]\]")
+# Terminal punctuation (and closing quotes) right after a marker, before any space.
+_LEADING_PUNCT_RE = re.compile(r"[.!?…]+[\"'”’)]*")
 
 SYSTEM_PROMPT = """\
 You write one section of a daily news briefing from the numbered articles you are given.
@@ -326,6 +328,14 @@ def split_cited_chunks(text: str) -> list[tuple[str, list[int | str]]]:
     pos = 0
 
     def add(raw: str, ids: list[int | str]) -> None:
+        # The model sometimes puts the marker before the period ("... $50,000 [[3]]. Next").
+        # That punctuation ends the previous chunk; left here, it would open this one and
+        # leave the previous one without an ending, and the cutoff rule drops both.
+        punct = _LEADING_PUNCT_RE.match(raw)
+        if punct and chunks:
+            body, prev_ids = chunks[-1]
+            chunks[-1] = (body + punct.group(0), prev_ids)
+            raw = raw[punct.end() :]
         body = raw.strip()
         if not body:
             if ids and chunks:
