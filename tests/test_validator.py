@@ -52,6 +52,21 @@ def test_split_keeps_abbreviations_together():
     ]
 
 
+def test_split_ends_a_sentence_after_a_closing_quote():
+    text = 'Reed said: "This is right." Vale said it was "too high." \u201cNo,\u201d Reed replied.'
+    assert split_sentences(text) == [
+        'Reed said: "This is right."',
+        'Vale said it was "too high."',
+        "\u201cNo,\u201d Reed replied.",
+    ]
+    curly = "Reed said \u201cyes.\u201d Vale left (as planned.) Then it ended."
+    assert split_sentences(curly) == [
+        "Reed said \u201cyes.\u201d",
+        "Vale left (as planned.)",
+        "Then it ended.",
+    ]
+
+
 # --- numbers ----------------------------------------------------------------------
 
 

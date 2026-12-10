@@ -168,9 +168,12 @@ SENTIMENT_VALUES = (-1, 0, 1)
 MAX_SENTENCES = 2
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# A sentence ends at . ! ? followed by whitespace and a capital, digit or opening
-# quote/bracket. Requiring that start keeps "U.S. officials" in one sentence.
-_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])")
+# A sentence ends at . ! ? (optionally closed by a quote or bracket) followed by
+# whitespace and a capital, digit or opening quote/bracket. Requiring that start keeps
+# "U.S. officials" in one sentence. Without the closing-quote case, 'said: "Done." Reed
+# said ...' was one sentence, and the attribution check credited Reed's claim to the
+# first speaker (2026-12-10: 4 of 12 politics chunks dropped).
+_SENTENCE_SPLIT_RE = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"'”’)\]]))\s+(?=[\"'“‘(\[]?[A-Z0-9])")
 
 
 # Page-chrome counts a site prints around an article ("66 images, 0 videos", "1,200 words",
