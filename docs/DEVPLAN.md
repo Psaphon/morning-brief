@@ -892,7 +892,7 @@ Rank briefing articles by the operator's interests, and stop high-volume feeds s
 - [x] A file may set a top-level `label = "<text>"`. Bullets whose article matches any keyword from that file show the label (several labels are de-duplicated). Fixture: a file labelled `On radar` tags only the matching bullets in the rendered page JSON.
 - [x] Listed files that are missing are skipped with one INFO line each. With no files present at all, selection is identical to before (a test compares the outputs).
 - [x] The signals golden test passes unchanged.
-- [ ] [HUMAN] The operator writes the interests file on hub.
+- [x] [HUMAN] The operator writes the interests file on hub.
 - [x] All tests pass
 - [x] Lint clean
 
@@ -933,7 +933,7 @@ Replace the single briefing call with one small call per category. The model onl
 - [ ] A test walks the rendered page JSON. Every bullet has a source URL belonging to its own article, every source appears exactly once, and no text field exists without a source id (the lede is the only exception).
 - [ ] `_build_briefing_prompt` is removed.
 - [ ] The signals golden test passes unchanged.
-- [ ] [HUMAN] The PM runs one live day on hub, and the operator reviews the page on the phone.
+- [x] [HUMAN] The PM runs one live day on hub, and the operator reviews the page on the phone.
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -1075,7 +1075,7 @@ Fetch sources relevant to the tools this fleet runs, and show them in the brief,
 - [x] Liveness check using lanes: a reader-only fixture article that matches a ticker alias leaves the signals output equal to the golden file; the same article in the signals lane changes it.
 - [x] The signals golden test passes unchanged.
 - [x] `last_run.json` gains `releases: {repos, failed, shown, security}`. README documents the settings.
-- [ ] [HUMAN] The PM verifies each feed URL on hub and confirms the first run fetches them.
+- [x] [HUMAN] The PM verifies each feed URL on hub and confirms the first run fetches them.
 - [x] All tests pass
 - [x] Lint clean
 
@@ -1310,7 +1310,7 @@ Have the Claude API write each reader section as a long, readable summary with r
 - [x] Tests use a stub HTTP server for the API. They cover valid output, an uncited chunk, an unknown id, a wrong number in a chunk, an API 500, and the cap being reached.
 - [x] A test walks the request bodies the stub recorded and finds no article full text.
 - [x] `SUMMARY_WRITER=local` uses the existing local path unchanged.
-- [ ] [HUMAN] Operator: API key on the SECRETS USB. PM: one live run on hub, posting the drop counts and token spend.
+- [x] [HUMAN] Operator: API key on the SECRETS USB. PM: one live run on hub, posting the drop counts and token spend.
 - [x] The signals golden test passes unchanged.
 - [x] All tests pass
 - [x] Lint clean
@@ -2327,7 +2327,7 @@ Find out why the pipeline's HTTP client times out on some article pages that cur
 - [ ] Each variant uses `PROBE_TIMEOUT_SECONDS` (default 30). The command exits 0 when it finishes, even if every variant times out. It exits non-zero only for a bad URL or a bad argument.
 - [ ] Against the local stub server, the recorded requests show each variant's headers and protocol exactly as described.
 - [ ] The probe is read-only: no database writes, and nothing published.
-- [ ] [HUMAN] The PM runs the probe on hub against two NPR article URLs taken from a current NPR feed, and records the table in the Source Audit artifact (private), not in the repo.
+- [x] [HUMAN] The PM runs the probe on hub against two NPR article URLs taken from a current NPR feed, and records the table in the Source Audit artifact (private), not in the repo.
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -2359,7 +2359,7 @@ Let a single feed use the fetch settings the probe showed working, without chang
 - [ ] The settings apply to both the feed fetch and its article page fetches. They work the same in committed config and in the overlay.
 - [ ] Against the stub server, a feed with no `fetch` table sends exactly today's request. A feed with each option set sends the matching headers or protocol.
 - [ ] Unknown keys or values in `fetch` fail config loading with a clear error naming the feed.
-- [ ] [HUMAN] If the probe found a working variant, the PM sets it on the NPR feeds and moves NPR Politics back to the reader lane. The next `audit-sources` run shows NPR as `ok`. If no variant worked, the PM marks this criterion "not applicable" and the open-question default applies.
+- [x] [HUMAN] If the probe found a working variant, the PM sets it on the NPR feeds and moves NPR Politics back to the reader lane. The next `audit-sources` run shows NPR as `ok`. If no variant worked, the PM marks this criterion "not applicable" and the open-question default applies.
 - [ ] All tests pass
 - [ ] Lint clean
 
