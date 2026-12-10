@@ -2496,3 +2496,37 @@ News sections carry news. On 2026-12-02, Art carried a membership-discount ad, U
 | `src/processors/extractor.py` (prompt), `src/processors/lanes.py` | Modify | `kind` and routing |
 | `config/sections.toml` | Modify | which sections allow opinion or essay |
 | `tests/test_non_news_filter.py` | Create | criteria above |
+
+## Feature: dates-ahead-scan
+
+**Branch:** `feature/dates-ahead-scan`
+**Depends on:** dates-ahead
+**Status:** Ready (supervised)
+**Requires:** ai
+
+### Goal
+
+Make "Dates ahead" find upcoming dates. On 2026-12-10 it showed nothing although the news named several: the local model returns the article's published date as `event_date` even when the article is about something coming up (the Women's World Cup draw "on Friday" came back as the publication day), and it skips optional schema fields, so a prompt change is not a reliable fix. Instead, find upcoming dates in code from the sentences the extraction already wrote, and keep the existing confirmation and table logic.
+
+### Acceptance Criteria
+
+- [ ] For each qualifying extraction (same lane, section, kind and roundup rules as `dates-ahead`), scan the `what_happened` and `details` sentences saved after the validator for an upcoming date: an explicit day and month ("Dec. 11", "December 11", "11 December"), or a weekday ("on Friday", "by Friday", "Friday's deadline") resolved forward from the article's published date to the next such day within 7 days
+- [ ] A weekday counts only when the sentence is about the future: a future or scheduled verb form ("will", "is set to", "is scheduled", "is expected to", "faces", "deadline", "unless") and no past-tense marker ("last Friday", "on Friday said", "was held"). Tests cover both sides with synthetic sentences
+- [ ] The resolved date must be after the run date (UTC) and within `DATES_AHEAD_DAYS`; explicit dates still have to be confirmed in the article text as today (`confirms`). A weekday date is confirmed when the weekday word is in the article text
+- [ ] The scan is used alongside the model's `event_date` (either source may qualify an entry); the entry text is the sentence that named the date, cut as today
+- [ ] Never fatal, no model calls (the stub's call count is unchanged), the signals golden test passes unchanged
+- [ ] Real data, in session before merge: run the scan over the 2026-12-10 extractions on hub (77 articles; read-only copy of the database). It lists the hemp-product ban and the government funding deadline (both Friday 2026-12-11) and the Women's World Cup draw (Friday), and nothing dated in the past. Record the list in the PR
+- [ ] [HUMAN] After the release: the operator reads one live "Dates ahead" list and confirms the entries are real upcoming events
+- [ ] All tests pass
+- [ ] Lint clean
+
+### Files to Create or Modify
+
+| File | Action | Purpose |
+|------|--------|---------|
+| `src/processors/dates_ahead.py` | Modify | Sentence scan: explicit dates, forward-resolved weekdays, future-tense gate |
+| `tests/test_dates_ahead.py` | Modify | Scan cases (explicit, weekday future, weekday past, outside the window) |
+
+### Notes
+
+Requested by the operator on 2026-12-10 after reviewing the first v0.7.0 brief. Supervised because the acceptance needs a run over real extractions on hub.
