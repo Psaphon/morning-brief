@@ -2,15 +2,22 @@
 
 The extraction's ``status`` and ``event_date`` are hints, not facts: on live data an
 upcoming treaty expiry came back ``ongoing``, and ``event_date`` is sometimes the
-publication date. So an extraction qualifies only when:
+publication date. So the extraction's own sentences are also scanned in code for upcoming
+dates (:func:`scan_sentences`), and the earliest qualifying date of either source is used.
+An extraction qualifies only when:
 
-* its ``event_date`` is after the run date (UTC) and at most ``DATES_AHEAD_DAYS`` later;
+* the date (``event_date`` or scanned) is after the run date (UTC) and at most
+  ``DATES_AHEAD_DAYS`` later;
 * its ``status`` is ``scheduled`` or ``ongoing``, its ``kind`` is ``news`` and it is not
   a roundup;
 * its article belongs to a reader section (reader lane, not the Reading lane or section,
   not ``drop``);
 * the article text itself names that day and month (:func:`confirms`). A year written
-  with the date must match. A weekday alone does not count.
+  with the date must match. For ``event_date`` a weekday alone does not count; a date
+  scanned from a weekday is confirmed by that weekday word in the article text.
+
+``python -m src.processors.dates_ahead --db PATH --today YYYY-MM-DD`` prints what the
+stored extractions would list, reading the database read-only.
 
 Entries live in the ``dates_ahead`` table (``src/db.py``), outside the 2-day article
 retention, and keep their own copy of what they show. Every function that depends on
@@ -19,15 +26,22 @@ the day takes *today* as a parameter: there is no hidden clock.
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import re
+import sqlite3
+import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
+from ..config import load_config
+from ..timeutil import parse_timestamp
 from ..validators.grounding import split_sentences
-from .lanes import DROP, FeedLanes, Sections
+from .lanes import DROP, FeedLanes, Sections, load_lanes_for_run, load_sections
 
 logger = logging.getLogger(__name__)
 
@@ -138,9 +152,8 @@ def _sentences(text: str) -> list[str]:
     return out
 
 
-def entry_text(extraction: dict[str, Any], title: str, day: date) -> str | None:
-    """The first ``what_happened`` or ``details`` sentence naming *day*, or the title if it
-    names it. None otherwise: a headline alone does not say what happens on that day.
+def _extraction_sentences(extraction: dict[str, Any]) -> list[str]:
+    """The ``what_happened`` and ``details`` sentences, in that order.
 
     *extraction* is the one saved after the validator, so dropped sentences are gone.
     """
@@ -148,7 +161,122 @@ def entry_text(extraction: dict[str, Any], title: str, day: date) -> str | None:
     for detail in extraction.get("details") or []:
         if isinstance(detail, str):
             sentences.extend(_sentences(detail))
-    for sentence in sentences:
+    return sentences
+
+
+# --- sentence scan ------------------------------------------------------------------
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_WEEKDAY = rf"(?:{'|'.join(_WEEKDAYS)})"
+_MONTH_NUMBERS = {name: number for number, names in enumerate(_MONTHS, 1) for name in names}
+# Longest first, so "september" is not read as "sep".
+_ANY_MONTH = "|".join(sorted(_MONTH_NUMBERS, key=len, reverse=True))
+# The month-name forms of _date_patterns, for any day.
+_MONTH_DAY = (
+    rf"\b(?P<month>{_ANY_MONTH})\.?\s+(?P<day>\d{{1,2}}){_ORDINAL}(?![\d:])"
+    rf"(?:,?\s+(?P<year>(?:19|20)\d{{2}})(?!\d))?"
+)
+_DAY_MONTH = (
+    rf"(?<![\d/.])(?P<day>\d{{1,2}}){_ORDINAL}\s+(?:of\s+)?(?P<month>{_ANY_MONTH})(?![a-z])\.?"
+    rf"(?:,?\s+(?P<year>(?:19|20)\d{{2}})(?!\d))?"
+)
+_EXPLICIT_RES = tuple(re.compile(p, re.IGNORECASE) for p in (_MONTH_DAY, _DAY_MONTH))
+_WEEKDAY_RE = re.compile(
+    rf"\b(?:(?P<lead>on|by|this|next)\s+(?P<after>{_WEEKDAY})\b"
+    rf"|(?P<owner>{_WEEKDAY})['’]s\b)",
+    re.IGNORECASE,
+)
+# "on Friday, Dec. 18": the written date says which Friday, so the weekday is not resolved.
+_DATE_FOLLOWS_RE = re.compile(
+    rf"\s*,?\s*(?:(?:{_ANY_MONTH})\b\.?\s*\d|\d{{1,2}}{_ORDINAL}\s+(?:of\s+)?(?:{_ANY_MONTH})\b)",
+    re.IGNORECASE,
+)
+_FUTURE_RE = re.compile(
+    r"\b(?:will|is\s+set\s+to|are\s+set\s+to|is\s+scheduled|is\s+expected\s+to|faces"
+    r"|deadline|unless|due\s+to)\b",
+    re.IGNORECASE,
+)
+_PAST_RE = re.compile(
+    rf"\b(?:last\s+{_WEEKDAY}|{_WEEKDAY}\s+said|said\s+(?:on\s+)?{_WEEKDAY}"
+    rf"|was\s+held|were\s+held)\b",
+    re.IGNORECASE,
+)
+_TODAY_RE = re.compile(r"\b(?:today|tonight)\b", re.IGNORECASE)
+
+
+def _explicit_date(match: re.Match[str], published: date) -> date | None:
+    """The date a month-name match names; without a year, the first on or after *published*."""
+    name = match["month"]
+    if name in ("may", "march"):  # lower case is the verb: "may 10 percent"
+        return None
+    month, day = _MONTH_NUMBERS[name.lower()], int(match["day"])
+    years = [int(match["year"])] if match["year"] else [published.year, published.year + 1]
+    for year in years:
+        try:
+            found = date(year, month, day)
+        except ValueError:
+            continue
+        if match["year"] or found >= published:
+            return found
+    return None
+
+
+def _weekday_date(match: re.Match[str], sentence: str, published: date) -> date:
+    """The next such weekday after *published*.
+
+    The published day's own weekday means a week later, unless the phrase is today-like
+    ("this Friday", or the sentence says "today" or "tonight").
+    """
+    name = (match["after"] or match["owner"]).lower()
+    ahead = (_WEEKDAYS.index(name) - published.weekday()) % 7
+    today_like = (match["lead"] or "").lower() == "this" or _TODAY_RE.search(sentence)
+    if ahead == 0 and not today_like:
+        ahead = 7
+    return published + timedelta(days=ahead)
+
+
+def scan_sentences(extraction: dict[str, Any], published: date) -> list[tuple[date, str, bool]]:
+    """``(date, sentence, is_weekday)`` for every date the extraction's sentences name.
+
+    Explicit day-and-month dates are taken as written. Weekdays ("on Friday", "by Friday",
+    "Friday's", "this Friday", "next Friday") are resolved forward from *published*, and only
+    in a sentence with a future or scheduled marker and no past one. Nothing here is checked
+    against the run date or the article text: :func:`select` does that.
+    """
+    out: list[tuple[date, str, bool]] = []
+    for sentence in _extraction_sentences(extraction):
+        for pattern in _EXPLICIT_RES:
+            for match in pattern.finditer(sentence):
+                day = _explicit_date(match, published)
+                if day is not None:
+                    out.append((day, sentence, False))
+        if not _FUTURE_RE.search(sentence) or _PAST_RE.search(sentence):
+            continue
+        for match in _WEEKDAY_RE.finditer(sentence):
+            if not _DATE_FOLLOWS_RE.match(sentence, match.end()):
+                out.append((_weekday_date(match, sentence, published), sentence, True))
+    return out
+
+
+def _names_weekday(text: str, day: date) -> bool:
+    return re.search(rf"\b{_WEEKDAYS[day.weekday()]}\b", text, re.IGNORECASE) is not None
+
+
+def _published(article: dict[str, Any]) -> date | None:
+    """The UTC day the article was published, else the day it was fetched, else None."""
+    stamp = parse_timestamp(article.get("published_at")) or parse_timestamp(
+        article.get("fetched_at")
+    )
+    return stamp.date() if stamp else None
+
+
+def entry_text(extraction: dict[str, Any], title: str, day: date) -> str | None:
+    """The first ``what_happened`` or ``details`` sentence naming *day*, or the title if it
+    names it. None otherwise: a headline alone does not say what happens on that day.
+
+    *extraction* is the one saved after the validator, so dropped sentences are gone.
+    """
+    for sentence in _extraction_sentences(extraction):
         if confirms(sentence, day):
             return cut_words(sentence)
     return cut_words(title) if confirms(title, day) else None
@@ -170,6 +298,46 @@ def _section(article: dict[str, Any], extraction: dict[str, Any], sections: Sect
     if sid in (DROP, READING_SECTION):
         return None
     return sections.names[sid] if sid is not None else (category or None)
+
+
+def _event_date(article: dict[str, Any], extraction: dict[str, Any]) -> date | None:
+    """The model's ``event_date``, or None; a malformed one is logged."""
+    raw = extraction.get("event_date")
+    if raw is None or raw == "":
+        return None
+    day = parse_event_date(raw)
+    if day is None:
+        logger.warning(
+            "Dates ahead: article %s has a malformed event_date %r", article.get("id"), raw
+        )
+    return day
+
+
+def _upcoming(
+    article: dict[str, Any],
+    extraction: dict[str, Any],
+    title: str,
+    today: date,
+    last: date,
+) -> tuple[date, str] | None:
+    """The earliest confirmed ``(date, entry text)`` in ``(today, last]``, or None."""
+    article_text = f"{title}\n{article.get('full_text') or ''}"
+    found: list[tuple[date, str]] = []
+    published = _published(article)
+    if published is not None:
+        for day, sentence, is_weekday in scan_sentences(extraction, published):
+            if not today < day <= last:
+                continue
+            named = _names_weekday if is_weekday else confirms
+            if named(article_text, day):
+                found.append((day, cut_words(sentence)))
+    day = _event_date(article, extraction)
+    if day is not None and today < day <= last and confirms(article_text, day):
+        text = entry_text(extraction, title, day)
+        if text is not None:
+            found.append((day, text))
+    # min keeps the first of equal dates: the scanned sentence before the event_date path.
+    return min(found, key=lambda f: f[0], default=None)
 
 
 @dataclass
@@ -202,17 +370,6 @@ def select(
     out: list[Entry] = []
     for candidate in candidates:
         article, extraction = candidate["article"], candidate["extraction"]
-        raw = extraction.get("event_date")
-        if raw is None or raw == "":
-            continue
-        day = parse_event_date(raw)
-        if day is None:
-            logger.warning(
-                "Dates ahead: skipping article %s, malformed event_date %r", article.get("id"), raw
-            )
-            continue
-        if not today < day <= last:
-            continue
         if extraction.get("status") not in STATUSES:
             continue
         if (extraction.get("kind") or "news") != "news" or extraction.get("is_roundup"):
@@ -226,11 +383,10 @@ def select(
         if section is None:
             continue
         title = " ".join(str(article.get("title") or "").split())
-        if not confirms(f"{title}\n{article.get('full_text') or ''}", day):
+        upcoming = _upcoming(article, extraction, title, today, last)
+        if upcoming is None:
             continue
-        text = entry_text(extraction, title, day)
-        if text is None:
-            continue
+        day, text = upcoming
         keys = [k for k in extraction.get("topic_keys") or [] if isinstance(k, str) and k]
         out.append(
             Entry(
@@ -370,3 +526,52 @@ def update_and_load(
     run.shown = len(entries)
     logger.info("Dates ahead: %d new, %d shown", run.new, run.shown)
     return entries
+
+
+# --- debug: what the stored extractions would list -----------------------------------
+
+
+def stored_candidates(db_path: Path) -> list[dict[str, Any]]:
+    """Every stored extraction with its article, from a database opened read-only."""
+    conn = sqlite3.connect(f"file:{quote(str(db_path))}?mode=ro", uri=True)
+    try:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            "SELECT a.id, a.url, a.title, a.source, a.category, a.full_text, a.published_at, "
+            "a.fetched_at, e.json FROM extractions e JOIN articles a ON a.id = e.article_id "
+            "ORDER BY a.id"
+        ).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for row in rows:
+        article = dict(row)
+        out.append({"article": article, "extraction": json.loads(article.pop("json"))})
+    return out
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Print ``date | source | text`` per entry, by date. Writes nothing to the database."""
+    parser = argparse.ArgumentParser(
+        prog="python -m src.processors.dates_ahead",
+        description="List the dates ahead in a database's stored extractions (read-only).",
+    )
+    parser.add_argument("--db", required=True, type=Path, help="SQLite database to read")
+    parser.add_argument("--today", required=True, type=date.fromisoformat, help="run date (UTC)")
+    args = parser.parse_args(argv)
+    config = load_config()
+    candidates = stored_candidates(args.db)
+    entries = select(
+        candidates,
+        args.today,
+        config.dates_ahead_days,
+        load_sections(),
+        load_lanes_for_run(config.feeds_overlay),
+    )
+    for e in sorted(entries, key=lambda e: e.date):
+        sys.stdout.write(f"{e.date} | {e.source} | {e.text}\n")
+    sys.stderr.write(f"{len(entries)} entries from {len(candidates)} stored extractions\n")
+
+
+if __name__ == "__main__":
+    main()
