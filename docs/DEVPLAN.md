@@ -1351,7 +1351,7 @@ Render the brief as one long summary made of sections, with tappable citations, 
 - [x] `dates-ahead` and the "On radar" and "For the stack" labels still render.
 - [x] A test walks the rendered page JSON and HTML: every citation link matches an article in that section, no `[[` markers remain in the HTML, and every cited article appears in the sources list.
 - [x] The page passes an HTML validator (`html5validator` or equivalent, pinned) in CI.
-- [ ] [HUMAN] The operator reads one live brief on the phone and approves the layout.
+- [x] [HUMAN] The operator reads one live brief on the phone and approves the layout.
 - [x] All tests pass
 - [x] Lint clean
 
@@ -1797,7 +1797,7 @@ Every extracted claim records who said it and who it's about, and every named pe
 - [ ] **Role check:** the output validator drops a sentence that introduces a person with no role, either in the sentence or in `people`. It keeps the same sentence once the role is added.
 - [ ] **Writer prompt:** the first mention of a person includes their role, and quotes stay attached to their speaker. The rendered fixture page shows roles on first mention.
 - [ ] `signals-golden-test` passes unchanged
-- [ ] [HUMAN] read one live edition; no named person appears without a role
+- [x] [HUMAN] read one live edition; no named person appears without a role
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -1925,7 +1925,7 @@ The politics and world sections report what happened in neutral terms. Evaluativ
 
 - [ ] **Neutral claims:** extraction marks evaluative source sentences `tone: evaluative` and supplies a neutral claim. A fixture sentence like "X doubled down on <loaded description>" yields "X announced <concrete action>".
 - [ ] **Loaded terms:** the validator applies `config/loaded-terms.toml` to the sections listed there (default: us-politics, world). A sentence using a listed term outside an attributed quote is dropped; the same term inside a quote with a speaker is kept.
-- [ ] [HUMAN] read one live edition's politics and world sections for leaked editorializing
+- [x] [HUMAN] read one live edition's politics and world sections for leaked editorializing
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -2164,7 +2164,7 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 - [x] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in light, dark and print.
 - [x] **Robust:** long words and URLs wrap; no sideways scroll at 320 px; text can be enlarged to 200%; `prefers-reduced-motion` respected; visible focus; printing opens every section.
 - [x] **Weight:** page, fonts and art together within `PAGE_MAX_KB` (default 1024); over it, a warning is logged. The deploy script copies the fonts beside the page only when they changed.
-- [ ] [HUMAN] the operator reviews the live page on a phone in both themes
+- [x] [HUMAN] the operator reviews the live page on a phone in both themes
 - [x] All tests pass
 - [x] Lint clean
 
@@ -2250,7 +2250,7 @@ Numbers keep their conditions (pending, already paid, estimated, proposed, if ap
 - [x] **Measurement:** `morning-brief bakeoff --qualifiers [--model M]` runs the real extraction on the ten synthetic fixture articles and prints the qualifier-capture score (the share of articles whose planted qualifiers all survive extraction) and precision (the share of returned qualifiers that were planted).
   - It reports both next to a **control arm** that returns each article's own sentences as its qualifiers, scored by the same function, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores"). Each fixture article also has at least 3 plain numbers with no condition.
   - Running the bakeoff CLI on the fixtures prints both arms, exit 0.
-- [ ] [HUMAN] review one live edition for numbers that lost their conditions
+- [x] [HUMAN] review one live edition for numbers that lost their conditions
 - [x] All tests pass
 - [x] Lint clean
 
