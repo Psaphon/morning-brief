@@ -2501,7 +2501,7 @@ News sections carry news. On 2026-12-02, Art carried a membership-discount ad, U
 
 **Branch:** `feature/dates-ahead-scan`
 **Depends on:** dates-ahead
-**Status:** Complete
+**Status:** Merged (#168)
 **Requires:** ai
 
 ### Goal
