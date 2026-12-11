@@ -201,7 +201,37 @@ _PAST_RE = re.compile(
     rf"|was\s+held|were\s+held)\b",
     re.IGNORECASE,
 )
-_TODAY_RE = re.compile(r"\b(?:today|tonight)\b", re.IGNORECASE)
+# A past-tense verb next to the weekday says the day already happened, whatever the rest of
+# the sentence says ("announced on Tuesday that she will run", "On Friday, Nvidia delayed").
+# Lower case only, so names ("Ted", "United") don't count; "scheduled" and "expected" are
+# future markers, so the future check runs first on each word.
+_PAST_VERB = (
+    r"(?:said|told|met|held|won|lost|made|took|gave|sent|began|left|wrote|spoke"
+    r"|(?!(?:need|speed|indeed|hundred|scheduled|expected)\b)[a-z]{3,}ed)"
+)
+_PAST_BEFORE_RE = re.compile(rf"\b{_PAST_VERB}\s+$")
+_PAST_AFTER_RE = re.compile(rf"\b{_PAST_VERB}\b")
+
+
+def _past_near(sentence: str, match: re.Match[str]) -> bool:
+    """True when the weekday at *match* sits next to a past-tense verb.
+
+    Either the word just before it is one ("stated on Tuesday"), or no future marker comes
+    before the weekday and, reading on from it, a past verb comes before any future marker
+    ("On Sunday, the leader notified ..."; but "is expected to vote on Friday after it
+    reviewed the bill" stays future).
+    """
+    before = sentence[: match.start()]
+    if _PAST_BEFORE_RE.search(before):
+        return True
+    if _FUTURE_RE.search(before):
+        return False
+    rest = sentence[match.end() :]
+    past = _PAST_AFTER_RE.search(rest)
+    if past is None:
+        return False
+    future = _FUTURE_RE.search(rest)
+    return future is None or past.start() < future.start()
 
 
 def _explicit_date(match: re.Match[str], published: date) -> date | None:
@@ -224,13 +254,12 @@ def _explicit_date(match: re.Match[str], published: date) -> date | None:
 def _weekday_date(match: re.Match[str], sentence: str, published: date) -> date:
     """The next such weekday after *published*.
 
-    The published day's own weekday means a week later, unless the phrase is today-like
-    ("this Friday", or the sentence says "today" or "tonight").
+    The published day's own weekday means that same day (news says "on Wednesday" for the
+    day it reports), so it never counts as ahead; only "next Friday" means a week later.
     """
     name = (match["after"] or match["owner"]).lower()
     ahead = (_WEEKDAYS.index(name) - published.weekday()) % 7
-    today_like = (match["lead"] or "").lower() == "this" or _TODAY_RE.search(sentence)
-    if ahead == 0 and not today_like:
+    if ahead == 0 and (match["lead"] or "").lower() == "next":
         ahead = 7
     return published + timedelta(days=ahead)
 
@@ -253,7 +282,9 @@ def scan_sentences(extraction: dict[str, Any], published: date) -> list[tuple[da
         if not _FUTURE_RE.search(sentence) or _PAST_RE.search(sentence):
             continue
         for match in _WEEKDAY_RE.finditer(sentence):
-            if not _DATE_FOLLOWS_RE.match(sentence, match.end()):
+            if not _DATE_FOLLOWS_RE.match(sentence, match.end()) and not _past_near(
+                sentence, match
+            ):
                 out.append((_weekday_date(match, sentence, published), sentence, True))
     return out
 

@@ -2515,7 +2515,7 @@ Make "Dates ahead" find upcoming dates. On 2026-12-10 it showed nothing although
 - [x] The resolved date must be after the run date (UTC) and within `DATES_AHEAD_DAYS`; explicit dates still have to be confirmed in the article text as today (`confirms`). A weekday date is confirmed when the weekday word is in the article text
 - [x] The scan is used alongside the model's `event_date` (either source may qualify an entry); the entry text is the sentence that named the date, cut as today
 - [x] Never fatal, no model calls (the stub's call count is unchanged), the signals golden test passes unchanged
-- [ ] Real data, in session before merge: run the scan over the 2026-12-10 extractions on hub (77 articles; read-only copy of the database). It lists the hemp-product ban and the government funding deadline (both Friday 2026-12-11) and the Women's World Cup draw (Friday), and nothing dated in the past. Record the list in the PR
+- [x] Real data, in session before merge: run the scan over the 2026-12-10 extractions on hub (77 articles; read-only copy of the database). It lists the hemp-product ban and the government funding deadline (both Friday 2026-12-11) and the Women's World Cup draw (Friday), and nothing dated in the past. Record the list in the PR
 - [ ] [HUMAN] After the release: the operator reads one live "Dates ahead" list and confirms the entries are real upcoming events
 - [x] All tests pass
 - [x] Lint clean

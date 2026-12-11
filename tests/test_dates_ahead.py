@@ -687,6 +687,34 @@ def test_past_or_undated_weekday_is_excluded(sentence):
     assert scanned(sentence) == []
 
 
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Shapes seen on live data, 2026-12-10: a past verb beside the weekday wins over a
+        # later "will".
+        "The senator announced on Tuesday that she will run for the open seat.",
+        "House leaders stated on Tuesday they will seek a short funding extension.",
+        "On Friday, the chipmaker delayed filing its quarterly report due to weak controls.",
+        "On Sunday, the opposition leader notified the president that he will form a government.",
+    ],
+)
+def test_past_verb_beside_the_weekday_is_excluded(sentence):
+    assert scanned(sentence) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The league will host the draw on Friday at the city museum.",
+        "Hemp products are set to become illegal on Friday unless lawmakers act.",
+        "The minister said the visitor will be in the capital on Monday to attend a summit.",
+        "The committee is expected to vote on Friday after it reviewed the bill.",
+    ],
+)
+def test_future_weekday_survives_nearby_past_words(sentence):
+    assert len(scanned(sentence)) == 1
+
+
 def test_was_held_without_a_preposition_is_excluded():
     assert scanned("The draw was held Friday and play will begin in June.") == []
 
@@ -694,7 +722,10 @@ def test_was_held_without_a_preposition_is_excluded():
 @pytest.mark.parametrize(
     ("sentence", "expected"),
     [
-        ("The vote will be on Thursday.", date(2026, 12, 17)),
+        # The published day's own weekday is that day (news names the day it reports),
+        # so it never lands ahead of a run on that day; only "next" moves it a week.
+        ("The vote will be on Thursday.", THURSDAY),
+        ("The vote will be next Thursday.", date(2026, 12, 17)),
         ("The vote will be this Thursday.", THURSDAY),
         ("The vote will be today, on Thursday.", THURSDAY),
         ("The vote will be on Wednesday.", date(2026, 12, 16)),
