@@ -215,11 +215,14 @@ a news section, a story or a headline group.
 
 ### Dates ahead
 
-A compact "Dates ahead" list after the written sections, built in code with no model calls. An
-article's extracted `event_date` is used only when it falls after the run date (UTC) and within the
-window, the status is `scheduled` or `ongoing`, it is a news article in a reader section, and the
-article text itself names that day and month (a weekday alone does not count; a year written with the
-date must match). Entries are kept in their own table, outside the 2-day article retention, until
+A compact "Dates ahead" list after the written sections, built in code with no model calls. Dates
+come from the article's extracted `event_date` and from a scan of the extraction's own sentences:
+a day and month, or a weekday ("on Friday", "by Friday") in a sentence about the future, counted
+forward from the published date. The earliest date is used when it falls after the run date (UTC)
+and within the window, the status is `scheduled` or `ongoing`, it is a news article in a reader
+section, and the article text itself names that day and month (a year written with the date must
+match), or the weekday for a date scanned from one. Entries are kept in their own table, outside
+the 2-day article retention, until
 their date passes. Each shows as `Dec 12 — <sentence naming the date, or the title>`, linked to its
 source; the same event from a second source is listed as an extra link. `last_run.json` reports
 `dates_ahead: {new, shown}`; on any failure the page is built without the list.
