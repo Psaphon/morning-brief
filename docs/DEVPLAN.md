@@ -1452,7 +1452,7 @@ Every outbound fetch identifies the tool and a way to reach the operator, and th
 - [ ] With `CONTACT_EMAIL` unset, feed fetches still run with a contact-less User-Agent and log one WARNING.
 - [ ] The page build adds a small "Contact" footer line from `CONTACT_EMAIL` when set, and leaves it out when unset. A test builds the page both ways.
 - [ ] The address never reaches git or logs: a test scans tracked files and captured logs for the configured value.
-- [ ] [HUMAN] The operator creates the alias. The PM sets `CONTACT_EMAIL` on hub, sends a test email to the alias, and confirms it arrived with a phone notification.
+- [x] [HUMAN] The operator creates the alias. The PM sets `CONTACT_EMAIL` on hub (host-only contact file). Hub can't send the test email (the ISP blocks outbound port 25), so the operator mailed the alias from the phone and confirmed it forwards (2026-12-12)
 - [ ] All tests pass
 - [ ] Lint clean
 
