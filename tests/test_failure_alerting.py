@@ -14,6 +14,7 @@ SERVICE_FILE = PROJECT_ROOT / "morning-brief.service"
 FAILURE_FILE = PROJECT_ROOT / "morning-brief-failure@.service"
 INSTALL_SCRIPT = PROJECT_ROOT / "scripts" / "install-user-units.sh"
 NOTIFY = PROJECT_ROOT / "scripts" / "notify-failure.sh"
+WAIT = PROJECT_ROOT / "scripts" / "wait-for-network.sh"
 
 
 def _sections(text: str) -> dict[str, list[str]]:
@@ -131,7 +132,12 @@ def _stub(tmp_path: Path, exit_code: int = 0) -> tuple[Path, Path]:
 
 
 def _run(stub: Path, log: Path, *args: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "HUB_ALERT": str(stub), "MB_RUN_LOG": str(log)}
+    env = {
+        **os.environ,
+        "HUB_ALERT": str(stub),
+        "MB_RUN_LOG": str(log),
+        "MB_ALERT_DELAY": "0",
+    }
     return subprocess.run(["bash", str(NOTIFY), *args], env=env, capture_output=True, text=True)
 
 
@@ -193,7 +199,59 @@ class TestNotifyFailure:
         assert result.returncode != 0
         assert result.stderr.strip()
 
+    def test_retries_until_the_publisher_is_up(self, tmp_path):
+        # After a boot, ntfy may start later than the failed run (2026-12-21).
+        stub, _ = _stub(tmp_path)
+        count = tmp_path / "count"
+        stub.write_text(
+            f'#!/usr/bin/env bash\necho x >> "{count}"\n[[ $(wc -l < "{count}") -ge 3 ]]\n'
+        )
+        assert _run(stub, _log(tmp_path), "morning-brief.service").returncode == 0
+        assert count.read_text().count("x") == 3  # and none after the first success
+
     def test_unit_argument_required(self, tmp_path):
         stub, record = _stub(tmp_path)
         assert _run(stub, _log(tmp_path)).returncode != 0
         assert not record.exists()
+
+
+# ── wait-for-network.sh ───────────────────────────────────────────────────────
+
+
+class TestWaitForNetwork:
+    def _run(self, tmp_path: Path, body: str, limit: str) -> subprocess.CompletedProcess:
+        fake = tmp_path / "getent"
+        fake.write_text(f"#!/usr/bin/env bash\n{body}\n")
+        fake.chmod(0o755)
+        if not os.access(fake, os.X_OK):
+            pytest.skip("tmp_path is on a noexec mount; cannot run a stub getent here")
+        env = {
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "MB_NET_WAIT": limit,
+            "MB_NET_INTERVAL": "0.05",
+        }
+        return subprocess.run(["bash", str(WAIT)], env=env, capture_output=True, text=True)
+
+    def test_waits_until_every_host_resolves(self, tmp_path):
+        calls = tmp_path / "calls"
+        body = f'echo "$2" >> "{calls}"\n[[ $(wc -l < "{calls}") -ge 4 ]]'
+        result = self._run(tmp_path, body, "30")
+        assert result.returncode == 0, result.stderr
+        assert {"github.com", "registry-1.docker.io"} <= set(calls.read_text().split())
+
+    def test_gives_up_after_the_limit(self, tmp_path):
+        result = self._run(tmp_path, "exit 2", "1")
+        assert result.returncode == 1
+        assert "no DNS" in result.stderr
+
+    def test_unit_waits_before_the_pull_and_ignores_failure(self):
+        service = _sections(SERVICE_FILE.read_text())["Service"]
+        pre = [line for line in service if line.startswith("ExecStartPre=")]
+        wait = next(i for i, line in enumerate(pre) if "wait-for-network.sh" in line)
+        pull = next(i for i, line in enumerate(pre) if "git pull" in line)
+        assert wait < pull
+        assert pre[wait].startswith("ExecStartPre=-")
+
+    def test_script_is_executable(self):
+        assert WAIT.stat().st_mode & stat.S_IXUSR
