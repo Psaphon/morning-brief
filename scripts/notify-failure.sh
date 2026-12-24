@@ -11,6 +11,9 @@
 # Environment:
 #   HUB_ALERT   publisher (default /usr/local/sbin/hub-alert)
 #   MB_RUN_LOG  run log (default $XDG_STATE_HOME/morning-brief-last-run.log)
+#   MB_ALERT_TRIES  attempts before giving up (default 12)
+#   MB_ALERT_DELAY  seconds between attempts (default 10); right after a boot the
+#                   ntfy container may not be up yet
 
 set -euo pipefail
 
@@ -42,7 +45,12 @@ while (($(printf '%s\n%s' "${tail}" "${footer}" | wc -c) > MAX_BYTES)) && [[ -n 
 done
 body="${tail}"$'\n'"${footer}"
 
-if ! "${HUB_ALERT}" "morning-brief failed: ${UNIT}" "${body}" high; then
-    echo "notify-failure: ${HUB_ALERT} exited non-zero" >&2
-    exit 1
-fi
+tries="${MB_ALERT_TRIES:-12}"
+for ((n = 1; n <= tries; n++)); do
+    if "${HUB_ALERT}" "morning-brief failed: ${UNIT}" "${body}" high; then
+        exit 0
+    fi
+    ((n == tries)) || sleep "${MB_ALERT_DELAY:-10}"
+done
+echo "notify-failure: ${HUB_ALERT} exited non-zero ${tries} times" >&2
+exit 1

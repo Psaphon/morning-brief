@@ -615,3 +615,239 @@ def test_pipeline_builds_the_list_with_no_generate_calls(tmp_path, monkeypatch):
     assert "Dates ahead" not in off_html
     assert off_status["dates_ahead"] == {"new": 0, "shown": 0}
     assert len(stub.generate_calls) == len(off_stub.generate_calls)
+
+
+# --- sentence scan ---------------------------------------------------------------------
+
+THURSDAY = date(2026, 12, 10)
+
+
+def scanned(
+    sentence: str,
+    *,
+    published: str | None = "2026-12-10T12:00:00Z",
+    text: str | None = None,
+    event_date: str | None = "2026-12-10",  # the model's habit: the publication day
+    today: date = THURSDAY,
+    **over,
+) -> list[da.Entry]:
+    candidate = cand(event_date, text if text is not None else sentence, what=sentence, **over)
+    candidate["article"]["published_at"] = published
+    return select([candidate], today=today)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The Fictland vote is on Dec. 11.",
+        "The Fictland vote is on December 11.",
+        "The Fictland vote is on 11 December.",
+        "The Fictland vote is on 11th of December 2026.",
+    ],
+)
+def test_scan_finds_explicit_dates(sentence):
+    [e] = scanned(sentence)
+    assert (e.date, e.text) == ("2026-12-11", sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Port Vela will hold the draw on Friday.",
+        "The council faces a vote by Friday's deadline.",
+        "Funding lapses unless a bill passes by Friday.",
+        "The ban is set to start this Friday.",
+        "The draw is scheduled for the ceremony next Friday.",
+        "Friday's hearing is expected to settle it.",
+        "The ferries are set to stop on Friday.",
+        "Fares rise on Friday due to a new levy.",
+    ],
+)
+def test_future_weekday_resolves_forward(sentence):
+    [e] = scanned(sentence)
+    assert (e.date, e.text) == ("2026-12-11", sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The council will review what failed last Friday.",
+        "The mayor said on Friday that the port will close.",
+        "The mayor will resign, a spokesperson said Friday's papers show.",
+        "The mayor on Friday said the port will close.",
+        "The draw that will set the groups was held on Friday.",
+        "Talks that will continue were held on Friday.",
+        "The council met on Friday.",  # no future marker
+        "Willow Hall opened on Friday.",  # "will" is a whole word
+        "The council will meet on Fridays.",
+    ],
+)
+def test_past_or_undated_weekday_is_excluded(sentence):
+    assert da.scan_sentences({"what_happened": sentence}, THURSDAY) == []
+    assert scanned(sentence) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # Shapes seen on live data, 2026-12-10: a past verb beside the weekday wins over a
+        # later "will".
+        "The senator announced on Tuesday that she will run for the open seat.",
+        "House leaders stated on Tuesday they will seek a short funding extension.",
+        "On Friday, the chipmaker delayed filing its quarterly report due to weak controls.",
+        "On Sunday, the opposition leader notified the president that he will form a government.",
+    ],
+)
+def test_past_verb_beside_the_weekday_is_excluded(sentence):
+    assert scanned(sentence) == []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The league will host the draw on Friday at the city museum.",
+        "Hemp products are set to become illegal on Friday unless lawmakers act.",
+        "The minister said the visitor will be in the capital on Monday to attend a summit.",
+        "The committee is expected to vote on Friday after it reviewed the bill.",
+    ],
+)
+def test_future_weekday_survives_nearby_past_words(sentence):
+    assert len(scanned(sentence)) == 1
+
+
+def test_was_held_without_a_preposition_is_excluded():
+    assert scanned("The draw was held Friday and play will begin in June.") == []
+
+
+@pytest.mark.parametrize(
+    ("sentence", "expected"),
+    [
+        # The published day's own weekday is that day (news names the day it reports),
+        # so it never lands ahead of a run on that day; only "next" moves it a week.
+        ("The vote will be on Thursday.", THURSDAY),
+        ("The vote will be next Thursday.", date(2026, 12, 17)),
+        ("The vote will be this Thursday.", THURSDAY),
+        ("The vote will be today, on Thursday.", THURSDAY),
+        ("The vote will be on Wednesday.", date(2026, 12, 16)),
+    ],
+)
+def test_weekday_resolution_from_the_published_day(sentence, expected):
+    assert da.scan_sentences({"what_happened": sentence}, THURSDAY) == [(expected, sentence, True)]
+
+
+def test_weekday_followed_by_a_date_uses_the_date():
+    sentence = "The vote will be on Friday, Dec. 18."
+    assert da.scan_sentences({"what_happened": sentence}, THURSDAY) == [
+        (date(2026, 12, 18), sentence, False)
+    ]
+
+
+def test_lower_case_may_and_march_are_not_months():
+    what = "Prices may 10 times rise as crowds march 12 miles."
+    assert da.scan_sentences({"what_happened": what}, THURSDAY) == []
+
+
+def test_scan_reads_details_and_ignores_non_strings():
+    extraction = {"what_happened": "Officials met.", "details": [7, "Voting is on Dec. 11."]}
+    assert da.scan_sentences(extraction, THURSDAY) == [
+        (date(2026, 12, 11), "Voting is on Dec. 11.", False)
+    ]
+
+
+def test_weekday_absent_from_the_article_text_is_excluded():
+    assert scanned("The vote will be on Friday.", text="The vote is coming soon.") == []
+
+
+def test_explicit_date_absent_from_the_article_text_is_excluded():
+    assert scanned("The vote is on Dec. 11.", text="The vote is coming soon.") == []
+
+
+def test_scan_respects_the_window_and_the_run_date():
+    assert scanned("The vote is on January 30.") == []  # more than 30 days ahead
+    assert scanned("The vote was on December 1.") == []  # rolls to next year
+    assert scanned("The vote was on December 1, 2026.") == []
+    assert scanned("The vote is on December 10.") == []  # the run date itself
+    # An old article's "Friday" is already past on the run date.
+    assert scanned("The vote will be on Friday.", published="2026-12-01T12:00:00Z") == []
+
+
+def test_scan_year_rolls_from_december_to_january():
+    sentence = "The Examplia summit opens on January 5."
+    [e] = scanned(sentence, published="2026-12-28T12:00:00Z", today=date(2026, 12, 28))
+    assert e.date == "2027-01-05"
+
+
+def test_published_day_falls_back_to_fetched_at_and_else_nothing_is_scanned():
+    candidate = cand(None, "The vote will be on Friday.", what="The vote will be on Friday.")
+    assert select([candidate], today=THURSDAY) == []
+    candidate["article"]["fetched_at"] = "2026-12-10T09:00:00+00:00"
+    assert [e.date for e in select([candidate], today=THURSDAY)] == ["2026-12-11"]
+
+
+def test_scan_works_without_an_event_date_or_with_a_malformed_one():
+    for event_date in (None, "next Friday"):
+        assert len(scanned("The vote is on Dec. 11.", event_date=event_date)) == 1
+
+
+def test_event_date_path_still_works_beside_the_scan():
+    [e] = scanned("The treaty expires 2026-12-12.", event_date="2026-12-12")
+    assert e.date == "2026-12-12"
+
+
+@pytest.mark.parametrize(
+    ("event_date", "what", "expected"),
+    [
+        ("2026-12-20", "Talks end December 20. The vote is on December 14.", "2026-12-14"),
+        ("2026-12-12", "Talks end 2026-12-12. The vote is on December 14.", "2026-12-12"),
+    ],
+)
+def test_both_sources_use_the_earliest_date(event_date, what, expected):
+    [e] = scanned(what, event_date=event_date)
+    assert e.date == expected
+    assert expected[-2:] in e.text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"status": "happened"}, {"kind": "opinion"}, {"roundup": True}, {"section": "reading"}],
+)
+def test_scan_keeps_the_qualification_rules(change):
+    assert scanned("The vote is on Dec. 11.", **change) == []
+
+
+# --- the debug helper ------------------------------------------------------------------
+
+
+def test_debug_helper_lists_stored_extractions_without_writing(db, tmp_path, capsys):
+    sentence = "The Port Vela draw will be on Friday."
+    article_id = db.conn.execute(
+        "INSERT INTO articles (url, url_hash, title, source, category, published_at, "
+        "fetched_at, full_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "https://x.test/draw",
+            "h",
+            "Draw",
+            "Outlet A",
+            "World News",
+            "2026-12-10T12:00:00Z",
+            "2026-12-10T13:00:00+00:00",
+            sentence,
+        ),
+    ).lastrowid
+    extraction = cand("2026-12-10", what=sentence)["extraction"]
+    db.save_extraction(article_id, extraction, "stub")
+    db.close()
+    path = tmp_path / "brief.db"
+    before = path.read_bytes()
+
+    da.main(["--db", str(path), "--today", "2026-12-10"])
+
+    assert capsys.readouterr().out == f"2026-12-11 | Outlet A | {sentence}\n"
+    assert path.read_bytes() == before
+
+
+def test_debug_helper_does_not_create_a_missing_database(tmp_path):
+    path = tmp_path / "missing.db"
+    with pytest.raises(sqlite3.OperationalError):
+        da.stored_candidates(path)
+    assert not path.exists()

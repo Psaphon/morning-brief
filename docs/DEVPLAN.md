@@ -1351,7 +1351,7 @@ Render the brief as one long summary made of sections, with tappable citations, 
 - [x] `dates-ahead` and the "On radar" and "For the stack" labels still render.
 - [x] A test walks the rendered page JSON and HTML: every citation link matches an article in that section, no `[[` markers remain in the HTML, and every cited article appears in the sources list.
 - [x] The page passes an HTML validator (`html5validator` or equivalent, pinned) in CI.
-- [ ] [HUMAN] The operator reads one live brief on the phone and approves the layout.
+- [x] [HUMAN] The operator reads one live brief on the phone and approves the layout.
 - [x] All tests pass
 - [x] Lint clean
 
@@ -1452,7 +1452,7 @@ Every outbound fetch identifies the tool and a way to reach the operator, and th
 - [ ] With `CONTACT_EMAIL` unset, feed fetches still run with a contact-less User-Agent and log one WARNING.
 - [ ] The page build adds a small "Contact" footer line from `CONTACT_EMAIL` when set, and leaves it out when unset. A test builds the page both ways.
 - [ ] The address never reaches git or logs: a test scans tracked files and captured logs for the configured value.
-- [ ] [HUMAN] The operator creates the alias. The PM sets `CONTACT_EMAIL` on hub, sends a test email to the alias, and confirms it arrived with a phone notification.
+- [x] [HUMAN] The operator creates the alias. The PM sets `CONTACT_EMAIL` on hub (host-only contact file). Hub can't send the test email (the ISP blocks outbound port 25), so the operator mailed the alias from the phone and confirmed it forwards (2026-12-12)
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -1797,7 +1797,7 @@ Every extracted claim records who said it and who it's about, and every named pe
 - [ ] **Role check:** the output validator drops a sentence that introduces a person with no role, either in the sentence or in `people`. It keeps the same sentence once the role is added.
 - [ ] **Writer prompt:** the first mention of a person includes their role, and quotes stay attached to their speaker. The rendered fixture page shows roles on first mention.
 - [ ] `signals-golden-test` passes unchanged
-- [ ] [HUMAN] read one live edition; no named person appears without a role
+- [x] [HUMAN] read one live edition; no named person appears without a role
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -1925,7 +1925,7 @@ The politics and world sections report what happened in neutral terms. Evaluativ
 
 - [ ] **Neutral claims:** extraction marks evaluative source sentences `tone: evaluative` and supplies a neutral claim. A fixture sentence like "X doubled down on <loaded description>" yields "X announced <concrete action>".
 - [ ] **Loaded terms:** the validator applies `config/loaded-terms.toml` to the sections listed there (default: us-politics, world). A sentence using a listed term outside an attributed quote is dropped; the same term inside a quote with a speaker is kept.
-- [ ] [HUMAN] read one live edition's politics and world sections for leaked editorializing
+- [x] [HUMAN] read one live edition's politics and world sections for leaked editorializing
 - [ ] All tests pass
 - [ ] Lint clean
 
@@ -2164,7 +2164,7 @@ A V2 design: an editorial reading experience on a phone, built for the new struc
 - [x] **Contrast:** a test checks every text and background pair from the CSS variables at 4.5:1 or better in light, dark and print.
 - [x] **Robust:** long words and URLs wrap; no sideways scroll at 320 px; text can be enlarged to 200%; `prefers-reduced-motion` respected; visible focus; printing opens every section.
 - [x] **Weight:** page, fonts and art together within `PAGE_MAX_KB` (default 1024); over it, a warning is logged. The deploy script copies the fonts beside the page only when they changed.
-- [ ] [HUMAN] the operator reviews the live page on a phone in both themes
+- [x] [HUMAN] the operator reviews the live page on a phone in both themes
 - [x] All tests pass
 - [x] Lint clean
 
@@ -2250,7 +2250,7 @@ Numbers keep their conditions (pending, already paid, estimated, proposed, if ap
 - [x] **Measurement:** `morning-brief bakeoff --qualifiers [--model M]` runs the real extraction on the ten synthetic fixture articles and prints the qualifier-capture score (the share of articles whose planted qualifiers all survive extraction) and precision (the share of returned qualifiers that were planted).
   - It reports both next to a **control arm** that returns each article's own sentences as its qualifiers, scored by the same function, so a high score can't come from echoing the source (see the tech radar entry "Background shortcuts in benchmark scores"). Each fixture article also has at least 3 plain numbers with no condition.
   - Running the bakeoff CLI on the fixtures prints both arms, exit 0.
-- [ ] [HUMAN] review one live edition for numbers that lost their conditions
+- [x] [HUMAN] review one live edition for numbers that lost their conditions
 - [x] All tests pass
 - [x] Lint clean
 
@@ -2501,7 +2501,7 @@ News sections carry news. On 2026-12-02, Art carried a membership-discount ad, U
 
 **Branch:** `feature/dates-ahead-scan`
 **Depends on:** dates-ahead
-**Status:** Ready (supervised)
+**Status:** Merged (#168)
 **Requires:** ai
 
 ### Goal
@@ -2510,22 +2510,22 @@ Make "Dates ahead" find upcoming dates. On 2026-12-10 it showed nothing although
 
 ### Acceptance Criteria
 
-- [ ] For each qualifying extraction (same lane, section, kind and roundup rules as `dates-ahead`), scan the `what_happened` and `details` sentences saved after the validator for an upcoming date: an explicit day and month ("Dec. 11", "December 11", "11 December"), or a weekday ("on Friday", "by Friday", "Friday's deadline") resolved forward from the article's published date to the next such day within 7 days
-- [ ] A weekday counts only when the sentence is about the future: a future or scheduled verb form ("will", "is set to", "is scheduled", "is expected to", "faces", "deadline", "unless") and no past-tense marker ("last Friday", "on Friday said", "was held"). Tests cover both sides with synthetic sentences
-- [ ] The resolved date must be after the run date (UTC) and within `DATES_AHEAD_DAYS`; explicit dates still have to be confirmed in the article text as today (`confirms`). A weekday date is confirmed when the weekday word is in the article text
-- [ ] The scan is used alongside the model's `event_date` (either source may qualify an entry); the entry text is the sentence that named the date, cut as today
-- [ ] Never fatal, no model calls (the stub's call count is unchanged), the signals golden test passes unchanged
-- [ ] Real data, in session before merge: run the scan over the 2026-12-10 extractions on hub (77 articles; read-only copy of the database). It lists the hemp-product ban and the government funding deadline (both Friday 2026-12-11) and the Women's World Cup draw (Friday), and nothing dated in the past. Record the list in the PR
+- [x] For each qualifying extraction (same lane, section, kind and roundup rules as `dates-ahead`), scan the `what_happened` and `details` sentences saved after the validator for an upcoming date: an explicit day and month ("Dec. 11", "December 11", "11 December"), or a weekday ("on Friday", "by Friday", "Friday's deadline") resolved forward from the article's published date to the next such day within 7 days
+- [x] A weekday counts only when the sentence is about the future: a future or scheduled verb form ("will", "is set to", "is scheduled", "is expected to", "faces", "deadline", "unless") and no past-tense marker ("last Friday", "on Friday said", "was held"). Tests cover both sides with synthetic sentences
+- [x] The resolved date must be after the run date (UTC) and within `DATES_AHEAD_DAYS`; explicit dates still have to be confirmed in the article text as today (`confirms`). A weekday date is confirmed when the weekday word is in the article text
+- [x] The scan is used alongside the model's `event_date` (either source may qualify an entry); the entry text is the sentence that named the date, cut as today
+- [x] Never fatal, no model calls (the stub's call count is unchanged), the signals golden test passes unchanged
+- [x] Real data, in session before merge: run the scan over the 2026-12-10 extractions on hub (77 articles; read-only copy of the database). It lists the hemp-product ban and the government funding deadline (both Friday 2026-12-11) and the Women's World Cup draw (Friday), and nothing dated in the past. Record the list in the PR
 - [ ] [HUMAN] After the release: the operator reads one live "Dates ahead" list and confirms the entries are real upcoming events
-- [ ] All tests pass
-- [ ] Lint clean
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
 | File | Action | Purpose |
 |------|--------|---------|
-| `src/processors/dates_ahead.py` | Modify | Sentence scan: explicit dates, forward-resolved weekdays, future-tense gate |
-| `tests/test_dates_ahead.py` | Modify | Scan cases (explicit, weekday future, weekday past, outside the window) |
+| `src/processors/dates_ahead.py` | Modify | Sentence scan (`scan_sentences`): explicit dates, forward-resolved weekdays, future/past gate; earliest date per article; read-only debug entry point (`python -m src.processors.dates_ahead --db PATH --today YYYY-MM-DD`) |
+| `tests/test_dates_ahead.py` | Modify | Scan cases (explicit, weekday future and past, window, year roll, both sources) and the debug helper |
 
 ### Notes
 
