@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .processors.filing_events import is_guidance_candidate
 from .timeutil import UTC_Z_FORMAT, normalise_timestamp
 
 logger = logging.getLogger(__name__)
@@ -499,7 +500,10 @@ class Database:
         return cursor.rowcount == 1
 
     def filings_for_extraction(self, *, redo: bool = False) -> list[sqlite3.Row]:
-        """Stored 8-Ks with item 2.02, oldest first; without facts unless ``redo``."""
+        """Stored 8-Ks to extract, oldest first; without facts unless ``redo``.
+
+        Item 2.02 filings plus guidance candidates (7.01/8.01 without 2.02).
+        """
         rows = self.conn.execute(
             """SELECT f.* FROM filings f
                LEFT JOIN filing_facts ff ON ff.accession = f.accession
@@ -507,7 +511,11 @@ class Database:
                ORDER BY f.accepted_at, f.id""",
             (1 if redo else 0,),
         ).fetchall()
-        return [r for r in rows if "2.02" in str(r["items"]).split(",")]
+        return [
+            r
+            for r in rows
+            if "2.02" in str(r["items"]).split(",") or is_guidance_candidate(str(r["items"]))
+        ]
 
     def previous_earnings_facts(self, ticker: str, accepted_at: str) -> sqlite3.Row | None:
         """The same ticker's latest earlier 2.02 filing (facts columns NULL if none stored)."""

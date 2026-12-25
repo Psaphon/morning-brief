@@ -724,7 +724,9 @@ async def extract_filings(
     client: httpx.AsyncClient | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> FactsSummary:
-    """Extract every stored 2.02 filing that has no facts yet (all of them with ``redo``).
+    """Extract every stored 2.02 filing and guidance candidate that has no facts yet.
+
+    With ``redo``, extract all of them again.
 
     Oldest first, so ``rev_accel`` and guidance comparisons find the earlier rows. If the
     model server is unreachable the run stops without storing anything for the rest, so

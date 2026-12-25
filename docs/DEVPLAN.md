@@ -1774,6 +1774,14 @@ Emit non-earnings 8-K events (agreements, acquisitions, executive changes, stand
 | `src/processors/filing_events.py` | Create | Item-to-event mapping |
 | `src/publishers/signals_filings.py` | Modify | Emit new types |
 | `tests/test_filing_events.py` | Create | The criteria above |
+| `src/db.py` | Modify | Extract guidance candidates |
+| `src/processors/filing_facts.py` | Modify | Docstring only |
+| `src/processors/filings_backfill.py` | Modify | `--counts` verification rate covers earnings only |
+| `src/cli.py` | Modify | `filings extract` help text |
+| `tests/test_filings_signals.py` | Modify | Golden fixture filings |
+| `tests/test_filing_facts.py` | Modify | A 7.01 is now extracted |
+| `tests/fixtures/brief_fixture/signals-filings.golden.json` | Modify | New records |
+| `tests/fixtures/filings/earnings-records.pre-filing-events.json` | Create | Previous earnings records |
 
 ### Key Decisions
 

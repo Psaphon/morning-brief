@@ -131,7 +131,7 @@ class BackfillSummary:
 def history_lines(
     db: Database, ticker_map: TickerMap, config: Config, now: datetime
 ) -> list[dict[str, Any]]:
-    """One record per stored earnings filing with facts: ``build_events`` plus schema_version."""
+    """Every event record from the stored filings: ``build_events`` plus schema_version."""
     events = build_events(db, ticker_map, config, now, windowed=False)
     return [{"schema_version": SCHEMA_VERSION, **event} for event in events]
 
@@ -420,7 +420,8 @@ def backfill_counts(
     out.append("events per ticker:")
     out.extend(f"  {t}: {n}" for t, n in sorted(per_ticker.items()))
 
-    accessions = [e["accession"] for e in events]
+    # The verification rate is about earnings figures; item-only events have none.
+    accessions = [e["accession"] for e in events if e["event"] == "earnings"]
     verified = 0
     for start in range(0, len(accessions), 500):
         chunk = accessions[start : start + 500]
