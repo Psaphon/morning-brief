@@ -1748,7 +1748,7 @@ Only events after the model's cutoff are fully free of the model having seen wha
 
 **Branch:** `feature/filing-events`
 **Depends on:** filings-signals
-**Status:** Ready (supervised)
+**Status:** Merged (#174)
 **Requires:** ai
 
 ### Goal
@@ -1757,15 +1757,15 @@ Emit non-earnings 8-K events (agreements, acquisitions, executive changes, stand
 
 ### Acceptance Criteria
 
-- [ ] Items map to events in code, with no model call:
+- [x] Items map to events in code, with no model call:
   - `1.01` → `agreement`
   - `2.01` → `acquisition`
   - `5.02` → `exec_change`
-- [ ] A `7.01` or `8.01` release, or an untagged-item wire release, becomes `guidance` only when `filing-facts` extracts a verified guidance range from it. `guidance_change` and `direction` are computed as for earnings.
-- [ ] Non-guidance events have `direction` null. They appear in the output and the history file. A fixture covers each type.
-- [ ] The filings golden file is regenerated in this PR with only the new event records added. A field-by-field test shows the earnings records are unchanged.
-- [ ] All tests pass
-- [ ] Lint clean
+- [ ] A `7.01` or `8.01` release, or an untagged-item wire release, becomes `guidance` only when `filing-facts` extracts a verified guidance range from it. `guidance_change` and `direction` are computed as for earnings. (EDGAR part done in #174; the wire part waits on `wire-feeds`)
+- [x] Non-guidance events have `direction` null. They appear in the output and the history file. A fixture covers each type.
+- [x] The filings golden file is regenerated in this PR with only the new event records added. A field-by-field test shows the earnings records are unchanged.
+- [x] All tests pass
+- [x] Lint clean
 
 ### Files to Create or Modify
 
