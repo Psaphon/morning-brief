@@ -158,6 +158,48 @@ def seed_fixed(db) -> None:
     )
 
 
+def seed_golden(db) -> None:
+    """``seed_fixed`` plus one filing per other event type (fictional releases, made-up IDs)."""
+    seed_fixed(db)
+    add(db, 8, "AAPL", "2026-11-02T13:00:00Z", items=("1.01", "9.01"), facts=False)
+    add(db, 9, "MSFT", "2026-11-04T21:10:00Z", items=("2.01",), facts=False)
+    add(db, 10, "NVDA", "2026-11-09T21:30:00Z", items=("5.02",), facts=False)
+    add(  # standalone guidance update: a verified range, no current figures
+        db,
+        11,
+        "AAPL",
+        "2026-11-13T12:00:00Z",
+        items=("7.01",),
+        eps_diluted_current=None,
+        guidance_metric="revenue",
+        guidance_period_label="fiscal 2027",
+        guidance_low=4.0e9,
+        guidance_high=4.2e9,
+        guidance_change=1,
+        direction=0.7615941559557649,
+        direction_n=1,
+    )
+    add(  # 8.01 with no guidance: no event
+        db,
+        12,
+        "MSFT",
+        "2026-11-16T12:00:00Z",
+        items=("8.01",),
+        status="partial",
+        eps_diluted_current=None,
+    )
+    add(
+        db,
+        13,
+        "MSFT",
+        "2026-11-18T21:05:00Z",
+        items=("2.02", "5.02", "9.01"),
+        eps_yoy=5.0,
+        direction=0.2,
+        direction_n=1,
+    )
+
+
 def emit(db, ticker_map, tmp_path, config=None, now=NOW) -> Path | None:
     return emit_filings_signals(db, tmp_path / "signals", ticker_map, config or make_config(), now)
 
@@ -232,7 +274,7 @@ def test_output_validates_and_strings_are_restricted(db, ticker_map, tmp_path):
 
 
 def test_golden_file(db, ticker_map, tmp_path):
-    seed_fixed(db)
+    seed_golden(db)
     path = emit(db, ticker_map, tmp_path)
     assert path.name == "signals-filings.json"
     assert path.read_text(encoding="utf-8") == GOLDEN_PATH.read_text(encoding="utf-8")

@@ -282,7 +282,7 @@ async def test_wrongly_typed_reply_counts_as_invalid(db, stub):
 async def test_only_2_02_filings_are_extracted_and_only_once(db, stub):
     stub.set_filing_reply(basic_reply())
     wanted = add_filing(db, items=("2.02", "9.01"))
-    other = add_filing(db, items=("7.01",), accepted="2026-11-05T12:00:00Z")
+    other = add_filing(db, items=("5.02",), accepted="2026-11-05T12:00:00Z")
     config = make_config(stub)
 
     first = await extract_filings(config, db)

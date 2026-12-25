@@ -371,10 +371,12 @@ def filings_fetch() -> None:
 
 @filings.command("extract")
 @click.option(
-    "--redo", is_flag=True, help="Re-extract every stored 2.02 filing, not just new ones."
+    "--redo",
+    is_flag=True,
+    help="Re-extract every stored 2.02 and 7.01/8.01 filing, not just new ones.",
 )
 def filings_extract(redo: bool) -> None:
-    """Extract and verify earnings numbers from stored 2.02 filings (local model).
+    """Extract and verify figures from 2.02 and 7.01/8.01 filings (local model).
 
     Oldest first, so rev_accel and guidance changes can find earlier rows. Prints one
     summary line. Works whether or not FILINGS_ENABLED is set.
